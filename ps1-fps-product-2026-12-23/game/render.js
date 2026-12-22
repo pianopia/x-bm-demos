@@ -44,13 +44,14 @@ export function tex(draw, n = 64) {
   const c = document.createElement('canvas'); c.width = c.height = n;
   const g = c.getContext('2d', { willReadFrequently: true }); draw(g, n);
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
-  t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; return t;
+  t.minFilter = THREE.NearestFilter; t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; return t;
 }
-const noise = (g, n, a) => { for (let i = 0; i < n * n / 3; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? 0 : 255},${Math.random() < .5 ? 0 : 255},0,${a * Math.random()})`; g.fillRect(Math.random() * n | 0, Math.random() * n | 0, 1, 1); } };
+const noise = (g, n, a) => { for (let i = 0; i < n * n / 4; i++) { const v = (Math.random() * 255) | 0; g.fillStyle = `rgba(${v},${v},${v},${a * Math.random()})`; g.fillRect(Math.random() * n | 0, Math.random() * n | 0, 1, 1); } };
 export const colTex = (hex, a = .12) => tex((g, n) => { g.fillStyle = hex; g.fillRect(0, 0, n, n); noise(g, n, a); });
 export const T = {
   brick: tex((g, n) => { g.fillStyle = '#5e4436'; g.fillRect(0, 0, n, n); g.fillStyle = '#8d6450'; for (let y = 0; y < 8; y++) for (let x = -1; x < 4; x++) g.fillRect(x * 16 + (y % 2) * 8 + 1, y * 8 + 1, 14, 6); noise(g, n, .18); }),
-  floor: tex((g, n) => { for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { g.fillStyle = (x + y) % 2 ? '#5d5a53' : '#7b766b'; g.fillRect(x * 32, y * 32, 32, 32); } g.strokeStyle = '#2c2a26'; g.strokeRect(0, 0, n, n); noise(g, n, .2); }),
+  floor: tex((g, n) => { for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.fillStyle = (x + y) % 2 ? '#5d5a53' : '#7b766b'; g.fillRect(x * 16, y * 16, 16, 16); } g.fillStyle = '#2c2a26'; for (let i = 0; i < n; i += 16) g.fillRect(i, 0, 1, n); noise(g, n, .08); }),
+  parking: tex((g, n) => { g.fillStyle = '#4a4844'; g.fillRect(0, 0, n, n); g.fillStyle = '#5a5850'; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) g.fillRect(x * 16 + 2, y * 16 + 2, 12, 12); g.fillStyle = '#8a9040'; g.fillRect(28, 4, 24, 8); g.fillRect(4, 52, 20, 6); noise(g, n, .06); }),
   cobble: tex((g, n) => { g.fillStyle = '#3a3c3a'; g.fillRect(0, 0, n, n); for (let i = 0; i < 22; i++) { g.fillStyle = ['#646a64', '#575c55', '#6e6a60', '#4f5a48'][i % 4]; const x = Math.random() * n, y = Math.random() * n, r = 5 + Math.random() * 6; g.beginPath(); g.ellipse(x, y, r, r * .8, 0, 0, 7); g.fill(); } noise(g, n, .2); }),
   wood: tex((g, n) => { g.fillStyle = '#7a5230'; g.fillRect(0, 0, n, n); g.fillStyle = '#4f331a'; for (let i = 0; i < n; i += 16) g.fillRect(0, i, n, 2); g.fillRect(0, 0, 3, n); g.fillRect(n - 3, 0, 3, n); g.fillRect(0, 0, n, 3); g.fillRect(0, n - 3, n, 3); noise(g, n, .15); }),
   plaster: tex((g, n) => { g.fillStyle = '#4a4540'; g.fillRect(0, 0, n, n); g.fillStyle = '#2e2a26'; for (let i = 0; i < n; i += 16) g.fillRect(0, i, n, 3); noise(g, n, .12); }),

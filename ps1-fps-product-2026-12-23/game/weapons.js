@@ -1,6 +1,6 @@
 // DEAD STRATUM — weapons + view models
 import * as THREE from './vendor/three.module.js';
-import { T, M } from './render.js';
+import { T } from './render.js';
 
 export const WEAPONS = {
   pistol: {
@@ -31,42 +31,56 @@ export function applyWeapon(player, weaponId) {
   if (player.ammo > w.magSize) player.ammo = w.magSize;
 }
 
+function gunMat(tex, tint = 0xffffff) {
+  return new THREE.MeshBasicMaterial({ map: tex, color: tint });
+}
+
 export function createGunRig(cam) {
   const gun = new THREE.Group();
   const parts = { pistol: null, shotgun: null, smg: null, active: 'pistol', muzzle: null, muzLight: null };
 
   const pistol = new THREE.Group();
-  const pb = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.38, 1, 1, 2), M(T.metal, [1, 1], 0));
-  pb.position.set(0.22, -0.18, -0.32);
-  const ps = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, 0.18, 1, 1, 1), M(T.metal, [1, 1], 0));
-  ps.position.set(0.22, -0.16, -0.18);
-  const pg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.1, 1, 1, 1), M(T.wood, [1, 1], 0));
-  pg.position.set(0.22, -0.24, -0.28);
-  pistol.add(pb, ps, pg);
-  parts.pistol = { root: pistol, body: pb, slide: ps };
+  const slide = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.22, 1, 1, 2), gunMat(T.metal, 0xd8d0c8));
+  slide.position.set(0.22, -0.16, -0.2);
+  const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.2, 1, 1, 2), gunMat(T.metal, 0xa8a0a0));
+  barrel.position.set(0.22, -0.16, -0.42);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.14, 1, 1, 1), gunMat(T.metal, 0x909088));
+  frame.position.set(0.22, -0.2, -0.26);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 0.1, 1, 1, 1), gunMat(T.wood, 0xc8a878));
+  grip.position.set(0.22, -0.28, -0.24);
+  const site = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.04, 0.02, 1, 1, 1), gunMat(T.target, 0x303030));
+  site.position.set(0.22, -0.1, -0.38);
+  pistol.add(slide, barrel, frame, grip, site);
+  parts.pistol = { root: pistol, body: frame, slide };
 
   const shotgun = new THREE.Group();
   shotgun.visible = false;
-  const sb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.62, 2, 1, 3), M(T.wood, [1, 1], 0));
-  sb.position.set(0.2, -0.2, -0.42);
-  const sp = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.35, 1, 1, 2), M(T.metal, [1, 1], 0));
-  sp.position.set(0.2, -0.17, -0.12);
-  shotgun.add(sb, sp);
-  parts.shotgun = { root: shotgun, body: sb, slide: sp };
+  const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.52, 2, 1, 3), gunMat(T.wood, 0xb89868));
+  sBody.position.set(0.2, -0.2, -0.36);
+  const sPump = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.18, 1, 1, 1), gunMat(T.metal, 0xc0b8b0));
+  sPump.position.set(0.2, -0.18, -0.12);
+  const sBarrel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.28, 1, 1, 2), gunMat(T.metal, 0x888880));
+  sBarrel.position.set(0.2, -0.17, -0.52);
+  shotgun.add(sBody, sPump, sBarrel);
+  parts.shotgun = { root: shotgun, body: sBody, slide: sPump };
 
   const smg = new THREE.Group();
   smg.visible = false;
-  const mb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.48, 2, 1, 2), M(T.metal, [1, 1], 0));
-  mb.position.set(0.22, -0.19, -0.38);
-  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.1, 1, 1, 1), M(T.metal, [1, 1], 0));
-  mag.position.set(0.22, -0.28, -0.25);
-  smg.add(mb, mag);
-  parts.smg = { root: smg, body: mb, slide: mb };
+  const mBody = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.42, 2, 1, 2), gunMat(T.metal, 0xb0b0a8));
+  mBody.position.set(0.22, -0.19, -0.34);
+  const mMag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.15, 0.1, 1, 1, 1), gunMat(T.metal, 0x707068));
+  mMag.position.set(0.22, -0.3, -0.22);
+  const mBarrel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.16, 1, 1, 1), gunMat(T.metal, 0x909088));
+  mBarrel.position.set(0.22, -0.16, -0.52);
+  const mStock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.14, 1, 1, 1), gunMat(T.wood, 0xa88860));
+  mStock.position.set(0.22, -0.2, -0.08);
+  smg.add(mBody, mMag, mBarrel, mStock);
+  parts.smg = { root: smg, body: mBody, slide: mBody };
 
   gun.add(pistol, shotgun, smg);
 
   const muzzle = new THREE.Group();
-  muzzle.position.set(0.22, -0.17, -0.58);
+  muzzle.position.set(0.22, -0.16, -0.58);
   const MUZ = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
   const ma = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), MUZ);
   const mb2 = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), MUZ);

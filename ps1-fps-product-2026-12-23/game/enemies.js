@@ -10,11 +10,11 @@ export const ENEMY_TYPES = {
 
 const BOSSES = {
   hound: {
-    name: '鉄の番犬', hp: 48, scale: 1.55, touchDps: 8, speed: 1.35, stop: 1.8, melee: 2.4, score: 2500, mid: true,
+    name: '鉄の番犬', hp: 48, scale: 2.15, touchDps: 8, speed: 1.35, stop: 1.8, melee: 2.4, score: 2500, mid: true,
     ranged: true, range: 10, shotRate: 2.2, shotDmg: 2,
   },
   warden: {
-    name: 'コア・ウォーデン', hp: 95, scale: 2.1, touchDps: 10, speed: 0.95, stop: 2.2, melee: 2.8, score: 8000,
+    name: 'コア・ウォーデン', hp: 95, scale: 3.35, touchDps: 10, speed: 0.95, stop: 2.2, melee: 2.8, score: 8000,
     ranged: true, range: 14, shotRate: 1.6, shotDmg: 2, summonRate: 8,
   },
 };
@@ -69,6 +69,7 @@ function buildBossMesh(kind) {
   const s = def.scale;
   const g = new THREE.Group();
   if (kind === 'hound') {
+    g.add(part(new THREE.BoxGeometry(0.9 * s, 0.12 * s, 0.5 * s, 2, 1, 1), T.hazard, 0, 1.35 * s, 0, 0, 0x302000));
     const body = part(new THREE.BoxGeometry(1.1 * s, 0.55 * s, 1.6 * s, 2, 2, 3), T.metal, 0, 0.75 * s, 0);
     const head = part(new THREE.BoxGeometry(0.55 * s, 0.45 * s, 0.7 * s, 2, 2, 2), T.iron, 0, 0.95 * s, 0.85 * s, 0, 0, 'head');
     g.add(body, head);
@@ -82,7 +83,8 @@ function buildBossMesh(kind) {
   } else {
     const torso = part(new THREE.BoxGeometry(1.3 * s, 1.1 * s, 0.7 * s, 3, 3, 2), T.reactor, 0, 1.5 * s, 0, 0, 0x204050);
     const head = part(new THREE.BoxGeometry(0.65 * s, 0.55 * s, 0.55 * s, 2, 2, 2), T.metal, 0, 2.35 * s, 0, 0, 0, 'head');
-    const core = part(new THREE.BoxGeometry(0.35 * s, 0.45 * s, 0.35 * s, 2, 2, 2), T.reactor, 0, 1.55 * s, 0.35 * s, 0, 0x60c0e0);
+    const core = part(new THREE.BoxGeometry(0.55 * s, 0.7 * s, 0.55 * s, 2, 2, 2), T.reactor, 0, 1.65 * s, 0.45 * s, 0, 0xa0f0ff);
+    g.add(part(new THREE.BoxGeometry(0.9 * s, 0.18 * s, 0.9 * s, 2, 1, 2), T.hazard, 0, 3.1 * s, 0, 0, 0xff6040));
     g.add(torso, head, core);
     for (const sx of [-1, 1]) {
       g.add(part(new THREE.BoxGeometry(0.25 * s, 0.85 * s, 0.25 * s, 1, 2, 1), T.rust, sx * 0.85 * s, 1.65 * s, 0));

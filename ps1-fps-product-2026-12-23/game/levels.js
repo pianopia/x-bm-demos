@@ -20,15 +20,15 @@ export const LEVELS = [
       { pos: [10, 2.4, 8], col: [0.5, 0.65, 1.0] },
       { pos: [0, 2.6, 0], col: [0.85, 0.8, 0.65] },
     ],
-    floorTex: 'floor',
+    floorTex: 'parking',
     wallTex: 'brick',
     map: [
       '####################',
-      '#S.................#',
+      '#S...e.............#',
       '#.####..####..######',
-      '#......k..#........#',
+      '#......k..#....e...#',
       '#####.####.#.####..#',
-      '#.....#....#.#...#.#',
+      '#.....#..e.#.#...#.#',
       '#.###.#.####.#.#.#.#',
       '#.....#......#.#.#.#',
       '#####.########.#.#.#',
@@ -65,7 +65,7 @@ export const LEVELS = [
     wallTex: 'labWall',
     map: [
       '######################',
-      '#S...................#',
+      '#S.....e.............#',
       '#.#######....#######.#',
       '#.#.....#....#.....#.#',
       '#.#.K#..#....#.s.#...#',
@@ -102,7 +102,7 @@ export const LEVELS = [
     bossBgm: 'boss',
     fog: [0.08, 0.12, 0.18],
     fogD: 0.042,
-    amb: [0.2, 0.24, 0.34],
+    amb: [0.28, 0.3, 0.38],
     lights: [
       { pos: [0, 3.2, 0], col: [0.3, 0.9, 1.2] },
       { pos: [-10, 2.3, -8], col: [1.0, 0.35, 0.2] },
@@ -112,9 +112,9 @@ export const LEVELS = [
     wallTex: 'reactor',
     map: [
       '########################',
-      '#S.....................#',
+      '#S...e.......e.........#',
       '#..##################..#',
-      '#..#...................#',
+      '#..#.......e...........#',
       '#..#.######..######..#.#',
       '#..#.#....#..#....#..#.#',
       '#..#.#.####..####.#..#.#',
@@ -152,14 +152,17 @@ export function buildLevel(scene, levelDef, meshToLambert) {
   const colliders = [];
   const doors = new Map();
   const switches = [];
-  const markers = { spawn: [0, 9], exit: null, weapons: [], pickups: [] };
+  const markers = { spawn: [0, 9], spawnYaw: 0, spawnIJ: [0, 1], exit: null, weapons: [], pickups: [], enemySpawns: [] };
+  const WALK = new Set(['.', 'S', 'k', 'K', 's', '>', 'B']);
   const rows = levelDef.map;
   const h = rows.length, w = rows[0].length;
   const ox = -(w * CELL) / 2, oz = -(h * CELL) / 2;
   const bounds = { w: w * CELL, h: h * CELL, ox, oz, hw: (w * CELL) / 2, hd: (h * CELL) / 2 };
 
-  const addSolid = (geo, tex, rep, pos, rot = [0, 0, 0], emi = 0) => {
-    const m = new THREE.Mesh(geo, M(tex, rep, emi));
+  const addSolid = (geo, tex, rep, pos, rot = [0, 0, 0], emi = 0, bounce = 1) => {
+    const mat = M(tex, rep, emi);
+    if (bounce === 0 && mat.uniforms?.uUseB) mat.uniforms.uUseB.value = 0;
+    const m = new THREE.Mesh(geo, mat);
     m.position.set(...pos);
     m.rotation.set(...rot);
     group.add(m);
@@ -172,8 +175,9 @@ export function buildLevel(scene, levelDef, meshToLambert) {
     return m;
   };
 
-  addSolid(new THREE.PlaneGeometry(bounds.w, bounds.h, 16, 14), T[levelDef.floorTex] || T.floor, [w / 2, h / 2], [0, 0, 0], [-Math.PI / 2, 0, 0]);
-  addSolid(new THREE.PlaneGeometry(bounds.w, bounds.h, 16, 14), T.plaster, [w / 2, h / 2], [0, H, 0], [Math.PI / 2, 0, 0]);
+  const floorG = new THREE.BoxGeometry(CELL * 0.98, 0.14, CELL * 0.98, 1, 1, 1);
+  const ceilG = new THREE.BoxGeometry(CELL * 0.98, 0.12, CELL * 0.98, 1, 1, 1);
+  const ftex = T[levelDef.floorTex] || T.floor;
 
   const wallG = new THREE.BoxGeometry(CELL, H, CELL, 2, 4, 2);
   const wt = levelDef.wallTex;
@@ -183,8 +187,14 @@ export function buildLevel(scene, levelDef, meshToLambert) {
       const ch = rows[j][i];
       const x = ox + i * CELL + CELL / 2;
       const z = oz + j * CELL + CELL / 2;
+      const walk = WALK.has(ch) || ch.startsWith('D');
+      if (walk) {
+        addSolid(floorG, ftex, [1, 1], [x, 0.07, z], [0, 0, 0], 0, 0);
+        addSolid(ceilG, T.plaster, [1, 1], [x, H - 0.06, z], [0, 0, 0], 0, 0);
+      }
       if (ch === '#') addSolid(wallG, T[wt] || T.brick, [1, 1], [x, H / 2, z]);
-      else if (ch === 'S') markers.spawn = [x, z];
+      else if (ch === 'S') { markers.spawn = [x, z]; markers.spawnIJ = [i, j]; }
+      else if (ch === 'e') markers.enemySpawns.push([x, z]);
       else if (ch === '>') markers.exit = { x, z, r: 1.4 };
       else if (ch === 'k') markers.pickups.push({ kind: 'keyRed', x, z });
       else if (ch === 'K') markers.pickups.push({ kind: 'keyBlue', x, z });
@@ -205,8 +215,8 @@ export function buildLevel(scene, levelDef, meshToLambert) {
   }
 
   if (levelDef.id === 3) {
-    addSolid(new THREE.CylinderGeometry(2.2, 2.8, 1.2, 6), T.reactor, [1, 1], [0, 0.6, -4], [0, 0, 0], 0x204050);
-    addSolid(new THREE.CylinderGeometry(0.8, 1.2, 2.5, 6), T.reactor, [1, 1], [0, 1.8, -4], [0, 0, 0], 0x4080a0);
+    addSolid(new THREE.CylinderGeometry(2.2, 2.8, 1.2, 6), T.reactor, [1, 1], [-8, 0.6, 2], [0, 0, 0], 0x204050);
+    addSolid(new THREE.CylinderGeometry(0.8, 1.2, 2.5, 6), T.reactor, [1, 1], [-8, 1.8, 2], [0, 0, 0], 0x4080a0);
     for (const [x, z] of [[-6, -6], [6, -6], [-6, 4], [6, 4], [0, 6]]) {
       addSolid(new THREE.CylinderGeometry(0.35, 0.45, 2.8, 6), T.rust, [1, 2], [x, 1.4, z]);
       addSolid(new THREE.BoxGeometry(0.2, 0.15, 0.2, 1, 1, 1), T.hazard, [1, 1], [x, 2.85, z], [0, 0, 0], 0x221100);
@@ -215,6 +225,28 @@ export function buildLevel(scene, levelDef, meshToLambert) {
   }
   if (levelDef.id === 2) {
     for (const x of [-5, 0, 5]) addSolid(new THREE.BoxGeometry(1.4, 0.9, 0.6, 2, 1, 1), T.labTile, [1, 1], [x, 0.45, -2], [0, 0.2, 0], 0x102018);
+  }
+
+  // Face player toward the widest open exit from spawn (corridor, not wall)
+  const [si, sj] = markers.spawnIJ;
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let best = dirs[0], bestScore = -1;
+  for (const [di, dj] of dirs) {
+    let score = 0, ni = si + di, nj = sj + dj;
+    while (ni >= 0 && nj >= 0 && ni < w && nj < h) {
+      const c = rows[nj][ni];
+      if (c === '#') break;
+      if (WALK.has(c) || c.startsWith('D') || c === 'e') score++;
+      ni += di; nj += dj;
+    }
+    if (score > bestScore) { bestScore = score; best = [di, dj]; }
+  }
+  markers.spawnYaw = Math.atan2(-best[0], -best[1]);
+
+  if (levelDef.id === 1) {
+    for (const [px, pz] of [[-4, 4], [4, 2], [-2, -2]]) {
+      addSolid(new THREE.BoxGeometry(0.35, 2.6, 0.35, 1, 3, 1), T.metal, [1, 3], [px, 1.3, pz]);
+    }
   }
 
   if (meshToLambert) group.traverse((o) => meshToLambert(o));

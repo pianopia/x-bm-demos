@@ -43,6 +43,10 @@
     #stats{position:absolute;top:10px;left:12px;font-size:13px;line-height:1.55;text-shadow:0 1px 3px #000}
     #levelTag{position:absolute;top:10px;left:50%;transform:translateX(-50%);font-size:12px;color:#9ab;letter-spacing:.08em;text-shadow:0 1px 3px #000}
     #scoreVal{position:absolute;top:10px;right:52px;font-size:13px;color:#ffd080}
+    #bossHud{position:absolute;left:50%;bottom:88px;transform:translateX(-50%);width:min(340px,78vw);text-align:center;display:none}
+    #bossName{font-size:13px;letter-spacing:.12em;color:#ff8060;text-shadow:0 0 6px #000;margin-bottom:6px}
+    #bossHpTrack{height:10px;background:#1a1018;border:2px solid #8a5040;border-radius:2px;overflow:hidden;box-shadow:0 0 8px #000 inset}
+    #bossHpFill{height:100%;width:100%;background:linear-gradient(90deg,#c03020,#ff6040);transition:width .12s}
     #cross{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;opacity:.9}
     #cross::before,#cross::after{content:"";position:absolute;background:#f0f4f8;box-shadow:0 0 2px #000}
     #cross::before{left:8px;top:0;width:2px;height:18px}
@@ -163,6 +167,7 @@
       弾薬 <span id="ammo">12 / 36</span>　<span id="weaponName"></span><br>
       🌿 <span id="herbs">0</span>　キー <span id="keyHud">⚪⚪</span></div>
     <div id="cross"></div>
+    <div id="bossHud"><div id="bossName"></div><div id="bossHpTrack"><div id="bossHpFill"></div></div></div>
   </div>
   <div id="banner"><div id="bannerT"></div><div id="bannerS"></div></div>
   <div id="toastStack"></div>

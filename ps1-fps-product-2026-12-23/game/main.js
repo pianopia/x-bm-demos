@@ -35,6 +35,9 @@ let levelRuntime = null;
 let keysHave = { red: false, blue: false };
 let switchOn = false;
 let bossDead = false;
+/** @type {null|{hp:number,maxHp:number,alive:boolean,def:{name:string},boss:boolean}} */
+let activeBoss = null;
+let bossIntroT = 0;
 let waveSpawned = new Set();
 let continuesLeft = save.progress.continues ?? 3;
 let score = 0;
@@ -84,7 +87,7 @@ let wpnSwapT = 0;
 const titleWorld = new THREE.Group();
 S.add(titleWorld);
 let menuCamT = 0;
-const MENU_MODES = new Set(['title', 'options', 'briefing', 'loading', 'pause', 'gameover', 'clear', 'ending', 'credits']);
+const MENU_MODES = new Set(['title', 'options', 'briefing', 'loading', 'gameover', 'clear', 'ending', 'credits']);
 
 (function buildTitleWorld() {
   const tile = (geo, tex, pos, rot, rep = [1, 1]) => {
@@ -140,10 +143,11 @@ function updateMenuScene(dt) {
 
 function setWorldVisibility() {
   const menu = menuSceneActive();
+  const inLevel = mode === 'play' || mode === 'pause';
   titleWorld.visible = menu;
-  if (levelRuntime?.group) levelRuntime.group.visible = !menu && mode === 'play';
-  gun.visible = mode === 'play';
-  for (const e of enemies) if (e.mesh) e.mesh.visible = !menu && e.alive;
+  if (levelRuntime?.group) levelRuntime.group.visible = !menu && inLevel;
+  gun.visible = inLevel;
+  for (const e of enemies) if (e.mesh) e.mesh.visible = !menu && inLevel && e.alive;
 }
 
 function setMeshEmissive(mesh, r, g, b) {
@@ -189,7 +193,7 @@ function refreshLightUniforms() {
     U.uLP.value[i].copy(L.pos);
     U.uLC.value[i].set(L.col.r, L.col.g, L.col.b);
   });
-  if (mode === 'play') {
+  if (mode === 'play' || mode === 'pause') {
     const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
     U.uLP.value[FLASH_IDX].set(player.pos.x + fx * 0.25, player.pos.y - 0.05, player.pos.z + fz * 0.25);
     U.uLC.value[FLASH_IDX].set(2.8, 2.4, 2.0);
@@ -260,6 +264,8 @@ function setMode(m) {
     setBgmVol(save.settings.vol);
   } else if (m === 'pause') {
     $('pause').style.display = 'flex';
+    $('hud').style.display = 'block';
+    $('touchUi').style.display = 'none';
   } else if (m === 'gameover') {
     showPanel('gameover');
     stopBgm();
@@ -286,6 +292,15 @@ function updateHud() {
   $('levelTag').textContent = LEVELS[levelIdx] ? `STAGE ${LEVELS[levelIdx].id} · ${LEVELS[levelIdx].name}` : '';
   $('scoreVal').textContent = `${score}`;
   $('keyHud').textContent = `${keysHave.red ? '🔴' : '⚪'}${keysHave.blue ? '🔵' : '⚪'}`;
+  const bossHud = $('bossHud');
+  if (bossHud) {
+    if (activeBoss?.alive) {
+      bossHud.style.display = 'block';
+      $('bossName').textContent = activeBoss.def.name;
+      const pct = clamp(activeBoss.hp / activeBoss.maxHp, 0, 1);
+      $('bossHpFill').style.width = `${(pct * 100).toFixed(1)}%`;
+    } else bossHud.style.display = 'none';
+  }
 }
 
 // ---- FX (hit / pickup)
@@ -396,6 +411,9 @@ function onPlayerDeath() {
     player.hurtI = 2;
     const [cx, cz] = levelRuntime.markers.spawn;
     player.pos.set(cx, 1.6, cz);
+    player.yaw = levelRuntime.markers.spawnYaw ?? player.yaw;
+    player.pitch = 0;
+    collideXZ(player.pos, 0.35, colliders);
     sfx.checkpoint();
     updateHud();
     return;
@@ -414,11 +432,26 @@ function killEnemy(e) {
   setRootEmissive(e.mesh, 1, 0.3, 0.15);
   if (e.boss) {
     bossDead = true;
+    if (activeBoss === e) activeBoss = null;
+    bossIntroT = 0;
     sfx.clear();
     banner('BOSS DOWN', e.def.name, 2.5);
     playBgm(LEVELS[levelIdx].bossBgm ? 'reactor' : LEVELS[levelIdx].bgm);
   }
-  setTimeout(() => { if (e.mesh) S.remove(e.mesh); e.mesh = null; }, 150);
+  const corpse = e.mesh;
+  if (corpse) {
+    let t = 0;
+    const die = () => {
+      t += 0.05;
+      if (t >= 1 || !corpse.parent) return;
+      corpse.scale.multiplyScalar(0.92);
+      corpse.position.y -= 0.04;
+      setRootEmissive(corpse, 0.4 * (1 - t), 0.12 * (1 - t), 0.08);
+      requestAnimationFrame(die);
+    };
+    requestAnimationFrame(die);
+    setTimeout(() => { if (corpse.parent) S.remove(corpse); e.mesh = null; }, 420);
+  }
   updateHud();
 }
 
@@ -602,6 +635,8 @@ function loadLevel(idx) {
   keysHave = { red: false, blue: false };
   switchOn = false;
   bossDead = false;
+  activeBoss = null;
+  bossIntroT = 0;
   waveSpawned.clear();
   levelTime = 0;
 
@@ -615,8 +650,11 @@ function loadLevel(idx) {
 
   const [sx, sz] = levelRuntime.markers.spawn;
   player.pos.set(sx, 1.6, sz);
-  player.yaw = Math.PI;
+  player.yaw = levelRuntime.markers.spawnYaw ?? Math.PI;
+  player.pitch = 0;
+  collideXZ(player.pos, 0.35, colliders);
   syncSceneLook(def);
+  spawnInitialWaves();
 
   // checkpoint save
   save.checkpoint = { level: idx + 1, score, hp: player.hp, weapons: [...player.owned] };
@@ -625,25 +663,75 @@ function loadLevel(idx) {
   setWorldVisibility();
 }
 
-function spawnWaveEntry(w) {
-  const pts = levelRuntime.markers.bossSpawn ? [levelRuntime.markers.bossSpawn] : [];
-  const spawnPts = [];
-  const b = levelRuntime.bounds;
-  for (let i = 0; i < 6; i++) {
-    spawnPts.push([b.ox + (3 + Math.random() * (b.w - 6)), b.oz + (3 + Math.random() * (b.h - 6))]);
+function pickEnemySpawnPoints(count, opts = {}) {
+  const minD = opts.minDist ?? 3.5;
+  const maxD = opts.maxDist ?? 32;
+  const px = player.pos.x;
+  const pz = player.pos.z;
+  const pool = [...(levelRuntime.markers.enemySpawns || [])];
+  pool.sort((a, b) => Math.hypot(a[0] - px, a[1] - pz) - Math.hypot(b[0] - px, b[1] - pz));
+  const out = [];
+  for (const [x, z] of pool) {
+    if (out.length >= count) break;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < minD || d > maxD) continue;
+    if (out.some((p) => Math.hypot(p[0] - x, p[1] - z) < 2.2)) continue;
+    out.push([x, z]);
   }
+  for (const [x, z] of pool) {
+    if (out.length >= count) break;
+    if (out.some((p) => p[0] === x && p[1] === z)) continue;
+    out.push([x, z]);
+  }
+  const fx = -Math.sin(player.yaw);
+  const fz = -Math.cos(player.yaw);
+  while (out.length < count) {
+    const ring = 6 + out.length * 2.5;
+    out.push([px + fx * ring + (Math.random() - 0.5) * 2, pz + fz * ring + (Math.random() - 0.5) * 2]);
+  }
+  return out;
+}
+
+function faceEnemyTowardPlayer(e, x, z) {
+  if (!e?.mesh) return;
+  const dx = player.pos.x - x;
+  const dz = player.pos.z - z;
+  e.mesh.rotation.y = Math.atan2(dx, dz);
+  collideXZ(e.mesh.position, 0.42, colliders);
+}
+
+function spawnWaveEntry(w) {
   if (w.boss) {
-    const [x, z] = levelRuntime.markers.bossSpawn || spawnPts[0];
-    spawnEnemy(S, enemies, w.boss, x, z, { boss: true });
+    const [x, z] = levelRuntime.markers.bossSpawn || pickEnemySpawnPoints(1, { minDist: 8 })[0];
+    const e = spawnEnemy(S, enemies, w.boss, x, z, { boss: true });
+    if (e) {
+      faceEnemyTowardPlayer(e, x, z);
+      activeBoss = e;
+      bossIntroT = 3.8;
+      setRootEmissive(e.mesh, 0.35, 0.08, 0.05);
+    }
     sfx.bossRoar();
-    banner('WARNING', BOSSES[w.boss].name, 2.8);
+    banner('BOSS BATTLE', BOSSES[w.boss].name, 3.4);
     playBgm('boss');
     return;
   }
+  const pts = pickEnemySpawnPoints(w.types.length, { minDist: 3.5, maxDist: 28 });
   w.types.forEach((t, i) => {
-    const pt = spawnPts[i % spawnPts.length];
-    spawnEnemy(S, enemies, t, pt[0], pt[1]);
+    const [x, z] = pts[i];
+    const e = spawnEnemy(S, enemies, t, x, z);
+    faceEnemyTowardPlayer(e, x, z);
   });
+}
+
+function spawnInitialWaves() {
+  const def = LEVELS[levelIdx];
+  for (const w of def.waves) {
+    if (w.at !== 0) continue;
+    const key = `${w.at}-${w.boss || w.types?.join(',')}`;
+    if (waveSpawned.has(key)) continue;
+    waveSpawned.add(key);
+    spawnWaveEntry(w);
+  }
 }
 
 function checkWaves() {
@@ -829,6 +917,7 @@ function updatePlay(dt) {
   player.hurtI = Math.max(0, player.hurtI - dt);
   player.shake = Math.max(0, player.shake - dt * 0.35);
   levelTime += dt;
+  if (bossIntroT > 0) bossIntroT = Math.max(0, bossIntroT - dt);
 
   const cy = Math.cos(player.yaw), sy = Math.sin(player.yaw);
   const vx = -sy * move.z * player.speed * dt + cy * move.x * player.speed * dt;
@@ -993,11 +1082,47 @@ refreshTitle();
 setMode('title');
 loop();
 
+function aimAtWorld(x, z, pitch = 0) {
+  const dx = x - player.pos.x;
+  const dz = z - player.pos.z;
+  player.yaw = Math.atan2(-dx, -dz);
+  player.pitch = pitch;
+  syncCameraFromPlayer();
+  syncSceneLook(LEVELS[levelIdx]);
+}
+
+function aimDownSpawnCorridor() {
+  player.yaw = levelRuntime?.markers?.spawnYaw ?? player.yaw;
+  player.pitch = 0;
+  syncCameraFromPlayer();
+}
+
+function aimAtNearestEnemy() {
+  let best = null, bestD = 1e9;
+  for (const e of enemies) {
+    if (!e.alive || !e.mesh) continue;
+    const d = horizDistXZ(player.pos.x, player.pos.z, e.mesh.position.x, e.mesh.position.z);
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  if (!best) return false;
+  aimAtWorld(best.mesh.position.x, best.mesh.position.z);
+  return true;
+}
+
 window.__deadStratum = {
   get mode() { return mode; },
-  player, LEVELS, save, beginGame, enemies, levelRuntime: () => levelRuntime,
+  player, LEVELS, save, beginGame, enemies, tryFire, setMode, aimAtWorld, aimAtNearestEnemy, aimDownSpawnCorridor,
+  levelRuntime: () => levelRuntime,
   spawnBoss(kind = 'warden') {
     const sp = levelRuntime?.markers?.bossSpawn || [0, -4];
-    return spawnEnemy(S, enemies, kind, sp[0], sp[1], { boss: true });
+    const e = spawnEnemy(S, enemies, kind, sp[0], sp[1], { boss: true });
+    if (e) {
+      activeBoss = e;
+      bossIntroT = 3.8;
+      faceEnemyTowardPlayer(e, sp[0], sp[1]);
+      banner('BOSS BATTLE', BOSSES[kind].name, 3.2);
+      playBgm('boss');
+    }
+    return e;
   },
 };
