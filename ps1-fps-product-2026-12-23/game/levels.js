@@ -65,7 +65,7 @@ export const LEVELS = [
     wallTex: 'labWall',
     map: [
       '######################',
-      '#S.....e.............#',
+      '#S..e..e.............#',
       '#.#######....#######.#',
       '#.#.....#....#.....#.#',
       '#.#.K#..#....#.s.#...#',
@@ -83,8 +83,9 @@ export const LEVELS = [
     ],
     waves: [
       { at: 0, types: ['spitter', 'grunt'] },
+      { at: 5, forward: true, types: ['grunt', 'spitter'] },
       { at: 35, types: ['crawler', 'crawler', 'spitter'] },
-      { at: 0, door: 'D2', zone: 'boss', boss: 'hound' },
+      { at: 3, door: 'D2', boss: 'hound' },
       { at: 110, zone: 'exit', types: ['grunt', 'spitter'] },
     ],
     weapons: [{ id: 'smg', x: 4, z: -6 }],
@@ -112,7 +113,7 @@ export const LEVELS = [
     wallTex: 'reactor',
     map: [
       '########################',
-      '#S...e.......e.........#',
+      '#S..e.e......e.........#',
       '#..##################..#',
       '#..#.......e...........#',
       '#..#.######..######..#.#',
@@ -135,8 +136,9 @@ export const LEVELS = [
     ],
     waves: [
       { at: 0, types: ['crawler', 'spitter'] },
+      { at: 4, forward: true, types: ['grunt', 'spitter'] },
       { at: 40, types: ['grunt', 'grunt', 'spitter'] },
-      { at: 0, zone: 'boss', boss: 'warden' },
+      { at: 12, zone: 'boss', boss: 'warden' },
     ],
     pickups: [{ kind: 'ammo', x: -4, z: 0, amount: 30 }, { kind: 'herb', x: 4, z: 0 }, { kind: 'medkit', x: 0, z: -8 }],
     exitNeed: 'boss',
@@ -217,13 +219,13 @@ export function buildLevel(scene, levelDef, meshToLambert) {
   }
 
   if (levelDef.id === 3) {
-    addSolid(new THREE.CylinderGeometry(2.2, 2.8, 1.2, 6), T.reactor, [1, 1], [-8, 0.6, 2], [0, 0, 0], 0x204050);
-    addSolid(new THREE.CylinderGeometry(0.8, 1.2, 2.5, 6), T.reactor, [1, 1], [-8, 1.8, 2], [0, 0, 0], 0x4080a0);
-    for (const [x, z] of [[-6, -6], [6, -6], [-6, 4], [6, 4], [0, 6]]) {
-      addSolid(new THREE.CylinderGeometry(0.35, 0.45, 2.8, 6), T.rust, [1, 2], [x, 1.4, z]);
-      addSolid(new THREE.BoxGeometry(0.2, 0.15, 0.2, 1, 1, 1), T.hazard, [1, 1], [x, 2.85, z], [0, 0, 0], 0x221100);
+    addSolid(new THREE.CylinderGeometry(1.4, 1.8, 1.0, 6), T.rust, [1, 1], [-12, 0.5, -10], [0, 0, 0], 0, 0, false);
+    addSolid(new THREE.CylinderGeometry(1.4, 1.8, 1.0, 6), T.rust, [1, 1], [12, 0.5, -10], [0, 0, 0], 0, 0, false);
+    for (const [x, z] of [[-10, 8], [10, 8], [-8, -4], [8, -4]]) {
+      addSolid(new THREE.CylinderGeometry(0.35, 0.45, 2.8, 6), T.rust, [1, 2], [x, 1.4, z], [0, 0, 0], 0, 0, false);
+      addSolid(new THREE.BoxGeometry(0.2, 0.15, 0.2, 1, 1, 1), T.hazard, [1, 1], [x, 2.85, z], [0, 0, 0], 0x221100, 0, false);
     }
-    addSolid(new THREE.BoxGeometry(4, 0.5, 4, 2, 1, 2), T.metal, [2, 1], [0, 0.25, 2]);
+    addSolid(new THREE.BoxGeometry(3, 0.12, 3, 2, 1, 2), T.metal, [2, 1], [0, 0.06, -6], [0, 0, 0], 0, 0, false);
   }
   if (levelDef.id === 2) {
     for (const x of [-5, 0, 5]) addSolid(new THREE.BoxGeometry(1.4, 0.9, 0.6, 2, 1, 1), T.labTile, [1, 1], [x, 0.45, -2], [0, 0.2, 0], 0x102018);

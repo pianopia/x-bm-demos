@@ -38,6 +38,7 @@ let bossDead = false;
 /** @type {null|{hp:number,maxHp:number,alive:boolean,def:{name:string},boss:boolean}} */
 let activeBoss = null;
 let bossIntroT = 0;
+let bossFogMul = 1;
 let waveSpawned = new Set();
 let continuesLeft = save.progress.continues ?? 3;
 let score = 0;
@@ -176,7 +177,7 @@ const FLASH_IDX = 3;
 function syncSceneLook(def) {
   S.background = new THREE.Color(def.fog[0], def.fog[1], def.fog[2]);
   U.uFogC.value.set(...def.fog);
-  U.uFogD.value = def.fogD;
+  U.uFogD.value = def.fogD * bossFogMul;
   U.uAmb.value.set(...def.amb);
   lights.length = 0;
   def.lights.forEach((L) => {
@@ -303,7 +304,7 @@ function updateHud() {
   $('keyHud').textContent = `${keysHave.red ? '🔴' : '⚪'}${keysHave.blue ? '🔵' : '⚪'}`;
   const bossHud = $('bossHud');
   if (bossHud) {
-    if (activeBoss?.alive) {
+    if (activeBoss?.alive && activeBoss.boss) {
       bossHud.style.display = 'block';
       $('bossName').textContent = activeBoss.def.name;
       const pct = clamp(activeBoss.hp / activeBoss.maxHp, 0, 1);
@@ -364,10 +365,13 @@ function updateGunAnim(dt) {
   if (player.reloading) {
     const t = 1 - player.reloadT / player.reloadDur;
     gun.rotation.x = -0.12 - 0.4 * Math.sin(Math.min(1, t * 1.1) * Math.PI);
-    if (g.slide) g.slide.position.z = -0.18 - 0.12 * Math.sin(Math.min(1, t * 1.3) * Math.PI);
+    const rz = g.slideRestZ ?? -0.2;
+    if (g.slide) g.slide.position.z = rz - 0.14 * Math.sin(Math.min(1, t * 1.3) * Math.PI);
   } else {
     gun.rotation.x *= 0.82;
-    if (g.slide) g.slide.position.z += (-0.18 - g.slide.position.z) * Math.min(1, dt * 14);
+    const rz = g.slideRestZ ?? -0.2;
+    if (g.slide) g.slide.position.z += (rz - g.slide.position.z) * Math.min(1, dt * 14);
+    if (g.hammer) g.hammer.rotation.x += (-0.35 - g.hammer.rotation.x) * Math.min(1, dt * 12);
   }
   if (wpnSwapT > 0) {
     wpnSwapT -= dt;
@@ -441,6 +445,7 @@ function killEnemy(e) {
   setRootEmissive(e.mesh, 1, 0.3, 0.15);
   if (e.boss) {
     bossDead = true;
+    bossFogMul = 1;
     if (activeBoss === e) activeBoss = null;
     bossIntroT = 0;
     sfx.clear();
@@ -476,7 +481,9 @@ function tryFire() {
   muzzleFlash();
   gun.rotation.x = -0.1;
   const g = getActiveGun(gunParts);
-  if (g.slide) g.slide.position.z = -0.26;
+  const rz = g.slideRestZ ?? -0.2;
+  if (g.slide) g.slide.position.z = rz - 0.1;
+  if (g.hammer) g.hammer.rotation.x = 0.15;
 
   const pellets = w.pellets || 1;
   for (let p = 0; p < pellets; p++) {
@@ -493,6 +500,10 @@ function tryFire() {
         const dmg = head ? w.dmg * (w.headMult || 2) : w.dmg;
         e.hp -= dmg;
         e.flash = head ? 0.35 : 0.2;
+        const kdx = e.mesh.position.x - player.pos.x, kdz = e.mesh.position.z - player.pos.z;
+        const kd = Math.hypot(kdx, kdz) || 1;
+        e.knockX = (kdx / kd) * (head ? 1.1 : 0.55);
+        e.knockZ = (kdz / kd) * (head ? 1.1 : 0.55);
         if (head) { sfx.head(); stats.headshots++; $('hsPop').classList.add('show'); setTimeout(() => $('hsPop').classList.remove('show'), 600); }
         else sfx.hit();
         if (e.hp <= 0) killEnemy(e);
@@ -717,40 +728,82 @@ function faceEnemyTowardPlayer(e, x, z) {
 
 function spawnWaveEntry(w) {
   if (w.boss) {
-    const fx = -Math.sin(player.yaw);
-    const fz = -Math.cos(player.yaw);
-    let x = player.pos.x + fx * 7.2;
-    let z = player.pos.z + fz * 7.2;
-    const bp = new THREE.Vector3(x, 0, z);
-    collideXZ(bp, 0.55, colliders);
-    x = bp.x; z = bp.z;
-    const [bx, bz] = levelRuntime.markers.bossSpawn || [x, z];
-    const bdx = bx - player.pos.x, bdz = bz - player.pos.z;
-    const bd = Math.hypot(bdx, bdz) || 1;
-    if (bd > 12) {
-      const lead = clamp(bd - 6, 5, 10);
-      x = player.pos.x + (bdx / bd) * lead;
-      z = player.pos.z + (bdz / bd) * lead;
-      const bp2 = new THREE.Vector3(x, 0, z);
-      collideXZ(bp2, 0.55, colliders);
-      x = bp2.x; z = bp2.z;
+    const [bx, bz] = levelRuntime.markers.bossSpawn || [player.pos.x, player.pos.z - 8];
+    const dx = bx - player.pos.x, dz = bz - player.pos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const ux = dx / d, uz = dz / d;
+    let x = bx, z = bz;
+  const tryLine = w.boss === 'warden' || horizDistXZ(player.pos.x, player.pos.z, bx, bz) > 18;
+    if (tryLine) {
+      let pickX = null, pickZ = null;
+      for (let step = 11.5; step <= 17.5; step += 0.85) {
+        const probe = new THREE.Vector3(player.pos.x + ux * step, 0, player.pos.z + uz * step);
+        const before = probe.clone();
+        collideXZ(probe, 0.52, colliders);
+        if (Math.hypot(probe.x - before.x, probe.z - before.z) < 0.25) {
+          pickX = probe.x; pickZ = probe.z;
+          break;
+        }
+      }
+      if (pickX != null) { x = pickX; z = pickZ; }
+      else {
+        const fallback = new THREE.Vector3(player.pos.x + ux * 13, 0, player.pos.z + uz * 13);
+        collideXZ(fallback, 0.52, colliders);
+        x = fallback.x; z = fallback.z;
+      }
+    } else {
+      const bp = new THREE.Vector3(bx, 0, bz);
+      collideXZ(bp, 0.55, colliders);
+      x = bp.x; z = bp.z;
+    }
+    const minDist = 12.5;
+    let pdx = player.pos.x - x, pdz = player.pos.z - z;
+    let pd = Math.hypot(pdx, pdz);
+    if (pd < minDist && pd > 0.05) {
+      player.pos.x = x + (pdx / pd) * minDist;
+      player.pos.z = z + (pdz / pd) * minDist;
+      collideXZ(player.pos, 0.35, colliders);
+    } else if (pd <= 0.05) {
+      player.pos.x = x + ux * minDist;
+      player.pos.z = z + uz * minDist;
+      collideXZ(player.pos, 0.35, colliders);
     }
     const e = spawnEnemy(S, enemies, w.boss, x, z, { boss: true });
     if (e) {
+      const towardX = bx - player.pos.x, towardZ = bz - player.pos.z;
+      const towardD = Math.hypot(towardX, towardZ) || 1;
+      const wantD = Math.max(minDist, 13.5);
+      const tx = player.pos.x + (towardX / towardD) * wantD;
+      const tz = player.pos.z + (towardZ / towardD) * wantD;
+      const tp = new THREE.Vector3(tx, 0, tz);
+      collideXZ(tp, 0.55, colliders);
+      e.mesh.position.set(tp.x, 0, tp.z);
+      x = tp.x; z = tp.z;
       faceEnemyTowardPlayer(e, x, z);
       activeBoss = e;
-      bossIntroT = 5.2;
+      bossIntroT = 4.8;
+      bossFogMul = 0.42;
       const ty = Math.atan2(-(x - player.pos.x), -(z - player.pos.z));
       player.yaw = ty;
       const horiz0 = Math.hypot(x - player.pos.x, z - player.pos.z);
-      const cy0 = (BOSSES[w.boss]?.mid ? 0.78 : 1.35) * (BOSSES[w.boss]?.scale || 1);
-      player.pitch = clamp(Math.atan2(cy0 + 0 - player.pos.y, Math.max(horiz0, 2)), -0.25, 0.08);
+      const eyeY = (BOSSES[w.boss]?.mid ? 0.82 : 1.75) * (BOSSES[w.boss]?.scale || 1);
+      player.pitch = clamp(Math.atan2(eyeY - player.pos.y, Math.max(horiz0, 4)), -0.18, 0.06);
       syncCameraFromPlayer();
-      setRootEmissive(e.mesh, 0.35, 0.08, 0.05);
     }
     sfx.bossRoar();
     banner('BOSS BATTLE', BOSSES[w.boss].name, 3.4);
     playBgm('boss');
+    return;
+  }
+  if (w.forward) {
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    w.types.forEach((t, i) => {
+      const d = 7.5 + i * 2.6;
+      const p = new THREE.Vector3(player.pos.x + fx * d, 0, player.pos.z + fz * d);
+      collideXZ(p, 0.42, colliders);
+      const e = spawnEnemy(S, enemies, t, p.x, p.z);
+      faceEnemyTowardPlayer(e, p.x, p.z);
+    });
     return;
   }
   const pts = pickEnemySpawnPoints(w.types.length, { minDist: 4, maxDist: 17 });
@@ -786,9 +839,10 @@ function checkWaves() {
       const d = levelRuntime.doors?.get(w.door);
       if (!d?.open) continue;
     }
-    if (w.zone === 'boss' && levelRuntime.markers.bossSpawn) {
+    if (w.zone === 'boss' && levelRuntime.markers.bossSpawn && !w.door) {
       const [bx, bz] = levelRuntime.markers.bossSpawn;
-      if (horizDistXZ(player.pos.x, player.pos.z, bx, bz) > 30) continue;
+      const zoneR = w.boss === 'warden' ? 38 : 16;
+      if (horizDistXZ(player.pos.x, player.pos.z, bx, bz) > zoneR) continue;
     }
     {
       waveSpawned.add(key);
@@ -806,7 +860,10 @@ function checkExit() {
   if (def.exitNeed === 'red' && !keysHave.red) { toast('🔒 赤キーが必要'); return; }
   if (def.exitNeed === 'blue' && (!keysHave.blue || !switchOn)) { toast('🔒 青キーと電源が必要'); return; }
   if (def.exitNeed === 'boss' && !bossDead) { toast('🔒 ボスを撃破せよ'); return; }
-  if (enemies.some((e) => e.alive)) { toast('敵が残っている'); return; }
+  const aliveNear = enemies.filter((e) => e.alive && e.mesh && horizDistXZ(
+    e.mesh.position.x, e.mesh.position.z, player.pos.x, player.pos.z,
+  ) < (def.exitNeed === 'boss' ? 999 : 20));
+  if (aliveNear.length) { toast('近くに敵が残っている'); return; }
   onStageClear();
 }
 
@@ -970,6 +1027,10 @@ function updatePlay(dt) {
   player.hurtI = Math.max(0, player.hurtI - dt);
   player.shake = Math.max(0, player.shake - dt * 0.35);
   levelTime += dt;
+  const defLv = LEVELS[levelIdx];
+  const wantFog = activeBoss?.alive ? 0.4 : 1;
+  bossFogMul += (wantFog - bossFogMul) * Math.min(1, dt * 3.5);
+  if (defLv && levelRuntime) U.uFogD.value = defLv.fogD * bossFogMul;
   if (bossIntroT > 0) {
     bossIntroT = Math.max(0, bossIntroT - dt);
     if (activeBoss?.alive && activeBoss.mesh) {
@@ -981,17 +1042,18 @@ function updatePlay(dt) {
       while (dy < -Math.PI) dy += Math.PI * 2;
       player.yaw += dy * Math.min(1, dt * 5.5);
       const horiz = Math.hypot(bx - player.pos.x, bz - player.pos.z);
-      const chestY = activeBoss.mesh.position.y + (activeBoss.def.mid ? 0.78 : 1.35) * (activeBoss.def.scale || 1);
-      const tp = Math.atan2(chestY - player.pos.y, Math.max(horiz, 1.5));
-      const wantPitch = clamp(tp, -0.32, 0.1);
+      const chestY = activeBoss.mesh.position.y + (activeBoss.def.mid ? 0.82 : 1.75) * (activeBoss.def.scale || 1);
+      const tp = Math.atan2(chestY - player.pos.y, Math.max(horiz, 4));
+      const wantPitch = clamp(tp, -0.2, 0.06);
       player.pitch += (wantPitch - player.pitch) * Math.min(1, dt * 2.8);
       syncCameraFromPlayer();
     }
   }
 
+  const moveMul = bossIntroT > 0 ? 0 : 1;
   const cy = Math.cos(player.yaw), sy = Math.sin(player.yaw);
-  const vx = -sy * move.z * player.speed * dt + cy * move.x * player.speed * dt;
-  const vz = -cy * move.z * player.speed * dt - sy * move.x * player.speed * dt;
+  const vx = (-sy * move.z * player.speed * dt + cy * move.x * player.speed * dt) * moveMul;
+  const vz = (-cy * move.z * player.speed * dt - sy * move.x * player.speed * dt) * moveMul;
   const b = levelRuntime.bounds;
   player.pos.x = clamp(player.pos.x + vx, -b.hw + 0.35, b.hw - 0.35);
   player.pos.z = clamp(player.pos.z + vz, -b.hd + 0.35, b.hd - 0.35);
@@ -1015,6 +1077,7 @@ function updatePlay(dt) {
     collideXZ: (p, r) => collideXZ(p, r, colliders),
     damagePlayer,
     setRootEmissive,
+    bossIntroT,
     onBossSummon: (boss) => {
       spawnEnemy(S, enemies, 'crawler', boss.mesh.position.x + 2, boss.mesh.position.z, {});
       toast('召喚!');
