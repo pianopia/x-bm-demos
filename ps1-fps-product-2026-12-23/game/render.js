@@ -63,8 +63,23 @@ export const T = {
   herb: colTex('#3d8a4a', .15),
   medkit: tex((g, n) => { g.fillStyle = '#6a3030'; g.fillRect(0, 0, n, n); g.fillStyle = '#e8e8e8'; g.fillRect(26, 10, 12, 44); g.fillRect(10, 26, 44, 12); noise(g, n, .1); }),
   scout: colTex('#6a5a8a', .12),
-  zombieSkin: colTex('#5a7a48', .18),
-  zombieRot: colTex('#3d5238', .22),
+  zombieSkin: tex((g, n) => {
+    g.fillStyle = '#4a6840'; g.fillRect(0, 0, n, n);
+    g.fillStyle = '#2d4028'; for (let i = 0; i < 14; i++) g.fillRect((i * 17) % n, (i * 9) % n, 10, 6);
+    g.fillStyle = '#688858'; for (let i = 0; i < 10; i++) g.fillRect((i * 13 + 5) % n, (i * 11) % n, 6, 8);
+    noise(g, n, .1);
+  }),
+  zombieRot: tex((g, n) => {
+    g.fillStyle = '#3a4834'; g.fillRect(0, 0, n, n);
+    g.fillStyle = '#2a3024'; for (let y = 0; y < 4; y++) g.fillRect(0, y * 16, n, 4);
+    noise(g, n, .12);
+  }),
+  zombieFace: tex((g, n) => {
+    g.fillStyle = '#556848'; g.fillRect(0, 0, n, n);
+    g.fillStyle = '#1a1810'; g.fillRect(14, 18, 10, 12); g.fillRect(40, 18, 10, 12);
+    g.fillStyle = '#c03028'; g.fillRect(18, 22, 4, 4); g.fillRect(44, 22, 4, 4);
+    g.fillStyle = '#2a2018'; g.fillRect(26, 36, 12, 6);
+  }),
   bone: colTex('#c8c4b8', .1),
   boneDark: colTex('#8a8680', .12),
   labTile: tex((g, n) => { g.fillStyle = '#3a4450'; g.fillRect(0, 0, n, n); g.fillStyle = '#4a5a68'; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) g.fillRect(x * 16 + 2, y * 16 + 2, 12, 12); noise(g, n, .14); }),

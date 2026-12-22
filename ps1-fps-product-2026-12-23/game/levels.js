@@ -84,7 +84,7 @@ export const LEVELS = [
     waves: [
       { at: 0, types: ['spitter', 'grunt'] },
       { at: 35, types: ['crawler', 'crawler', 'spitter'] },
-      { at: 70, boss: 'hound' },
+      { at: 1, door: 'D2', boss: 'hound' },
       { at: 110, zone: 'exit', types: ['grunt', 'spitter'] },
     ],
     weapons: [{ id: 'smg', x: 4, z: -6 }],
@@ -136,7 +136,7 @@ export const LEVELS = [
     waves: [
       { at: 0, types: ['crawler', 'spitter'] },
       { at: 40, types: ['grunt', 'grunt', 'spitter'] },
-      { at: 75, boss: 'warden' },
+      { at: 12, zone: 'boss', boss: 'warden' },
     ],
     pickups: [{ kind: 'ammo', x: -4, z: 0, amount: 30 }, { kind: 'herb', x: 4, z: 0 }, { kind: 'medkit', x: 0, z: -8 }],
     exitNeed: 'boss',
@@ -159,7 +159,7 @@ export function buildLevel(scene, levelDef, meshToLambert) {
   const ox = -(w * CELL) / 2, oz = -(h * CELL) / 2;
   const bounds = { w: w * CELL, h: h * CELL, ox, oz, hw: (w * CELL) / 2, hd: (h * CELL) / 2 };
 
-  const addSolid = (geo, tex, rep, pos, rot = [0, 0, 0], emi = 0, bounce = 1) => {
+  const addSolid = (geo, tex, rep, pos, rot = [0, 0, 0], emi = 0, bounce = 1, collide = true) => {
     const mat = M(tex, rep, emi);
     if (bounce === 0 && mat.uniforms?.uUseB) mat.uniforms.uUseB.value = 0;
     const m = new THREE.Mesh(geo, mat);
@@ -167,7 +167,7 @@ export function buildLevel(scene, levelDef, meshToLambert) {
     m.rotation.set(...rot);
     group.add(m);
     solids.push(m);
-    if (geo.type === 'BoxGeometry') {
+    if (collide && geo.type === 'BoxGeometry') {
       m.updateMatrixWorld(true);
       const b = new THREE.Box3().setFromObject(m);
       colliders.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z, mesh: m });
@@ -175,9 +175,17 @@ export function buildLevel(scene, levelDef, meshToLambert) {
     return m;
   };
 
-  const floorG = new THREE.BoxGeometry(CELL * 0.98, 0.14, CELL * 0.98, 1, 1, 1);
-  const ceilG = new THREE.BoxGeometry(CELL * 0.98, 0.12, CELL * 0.98, 1, 1, 1);
+  const floorG = new THREE.BoxGeometry(CELL + 0.14, 0.14, CELL + 0.14, 1, 1, 1);
   const ftex = T[levelDef.floorTex] || T.floor;
+  const ftRep = [Math.max(4, w), Math.max(4, h)];
+  addSolid(
+    new THREE.BoxGeometry(bounds.w + 1, 0.24, bounds.h + 1, 1, 1, 1),
+    ftex, ftRep, [0, -0.05, 0], [0, 0, 0], 0, 0, false,
+  );
+  addSolid(
+    new THREE.BoxGeometry(bounds.w + 1, 0.22, bounds.h + 1, 1, 1, 1),
+    T.plaster, ftRep, [0, H - 0.04, 0], [0, 0, 0], 0, 0, false,
+  );
 
   const wallG = new THREE.BoxGeometry(CELL, H, CELL, 2, 4, 2);
   const wt = levelDef.wallTex;
@@ -187,11 +195,7 @@ export function buildLevel(scene, levelDef, meshToLambert) {
       const ch = rows[j][i];
       const x = ox + i * CELL + CELL / 2;
       const z = oz + j * CELL + CELL / 2;
-      const walk = WALK.has(ch) || ch.startsWith('D');
-      if (walk) {
-        addSolid(floorG, ftex, [1, 1], [x, 0.07, z], [0, 0, 0], 0, 0);
-        addSolid(ceilG, T.plaster, [1, 1], [x, H - 0.06, z], [0, 0, 0], 0, 0);
-      }
+      addSolid(floorG, ftex, [1, 1], [x, 0.07, z], [0, 0, 0], 0, 0, false);
       if (ch === '#') addSolid(wallG, T[wt] || T.brick, [1, 1], [x, H / 2, z]);
       else if (ch === 'S') { markers.spawn = [x, z]; markers.spawnIJ = [i, j]; }
       else if (ch === 'e') markers.enemySpawns.push([x, z]);
