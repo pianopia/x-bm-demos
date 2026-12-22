@@ -31,7 +31,10 @@ function buildZombieGroup(variant = 'normal', s = 1) {
   const g = new THREE.Group();
   const skin = T.zombieSkin, rot = T.zombieRot;
   if (variant === 'brute') s *= 1.15;
-  g.add(part(new THREE.BoxGeometry(0.34 * s, 0.34 * s, 0.34 * s, 1, 1, 1), skin, 0, 1.38 * s, 0, 0, 0, 'head'));
+  const hd = part(new THREE.BoxGeometry(0.34 * s, 0.34 * s, 0.34 * s, 1, 1, 1), skin, 0, 1.38 * s, 0, 0, 0, 'head');
+  g.add(hd);
+  g.add(part(new THREE.BoxGeometry(0.08 * s, 0.06 * s, 0.04 * s, 1, 1, 1), T.target, -0.08 * s, 1.4 * s, 0.16 * s, 0, 0x401808));
+  g.add(part(new THREE.BoxGeometry(0.08 * s, 0.06 * s, 0.04 * s, 1, 1, 1), T.target, 0.08 * s, 1.4 * s, 0.16 * s, 0, 0x401808));
   const body = part(new THREE.BoxGeometry(0.52 * s, 0.58 * s, 0.3 * s, 2, 2, 1), rot, 0, 0.88 * s, 0);
   const la = part(new THREE.BoxGeometry(0.15 * s, 0.48 * s, 0.15 * s, 1, 1, 1), skin, -0.36 * s, 0.92 * s, 0, 0.25);
   const ra = part(new THREE.BoxGeometry(0.15 * s, 0.48 * s, 0.15 * s, 1, 1, 1), skin, 0.36 * s, 0.92 * s, 0, -0.25);
@@ -63,12 +66,32 @@ function buildSkeletonGroup(variant = 'runner', s = 1) {
 
 function buildBossMesh(kind) {
   const def = BOSSES[kind];
-  const g = buildZombieGroup('brute', def.scale);
-  const mat = T.metal;
-  g.add(part(new THREE.BoxGeometry(0.8 * def.scale, 0.35 * def.scale, 0.55 * def.scale, 2, 1, 2), mat, 0, 1.1 * def.scale, 0.2));
-  if (kind === 'warden') {
-    g.add(part(new THREE.BoxGeometry(0.5 * def.scale, 0.5 * def.scale, 0.5 * def.scale, 2, 2, 2), T.reactor, 0, 1.65 * def.scale, 0, 0, 0x306080, 'head'));
+  const s = def.scale;
+  const g = new THREE.Group();
+  if (kind === 'hound') {
+    const body = part(new THREE.BoxGeometry(1.1 * s, 0.55 * s, 1.6 * s, 2, 2, 3), T.metal, 0, 0.75 * s, 0);
+    const head = part(new THREE.BoxGeometry(0.55 * s, 0.45 * s, 0.7 * s, 2, 2, 2), T.iron, 0, 0.95 * s, 0.85 * s, 0, 0, 'head');
+    g.add(body, head);
+    g.add(part(new THREE.BoxGeometry(0.12 * s, 0.12 * s, 0.08 * s, 1, 1, 1), T.target, -0.14 * s, 1.02 * s, 1.15 * s, 0, 0x802020));
+    g.add(part(new THREE.BoxGeometry(0.12 * s, 0.12 * s, 0.08 * s, 1, 1, 1), T.target, 0.14 * s, 1.02 * s, 1.15 * s, 0, 0x802020));
+    for (const [x, z, ry] of [[-0.45, 0.5, 0.2], [0.45, 0.5, -0.2], [-0.45, -0.55, -0.15], [0.45, -0.55, 0.15]]) {
+      g.add(part(new THREE.BoxGeometry(0.18 * s, 0.55 * s, 0.18 * s, 1, 1, 1), T.iron, x * s, 0.28 * s, z * s, ry));
+    }
+    g.add(part(new THREE.BoxGeometry(0.35 * s, 0.15 * s, 0.9 * s, 2, 1, 2), T.rust, 0, 0.45 * s, -0.95 * s));
+    g.userData.anim = { body, head };
+  } else {
+    const torso = part(new THREE.BoxGeometry(1.3 * s, 1.1 * s, 0.7 * s, 3, 3, 2), T.reactor, 0, 1.5 * s, 0, 0, 0x204050);
+    const head = part(new THREE.BoxGeometry(0.65 * s, 0.55 * s, 0.55 * s, 2, 2, 2), T.metal, 0, 2.35 * s, 0, 0, 0, 'head');
+    const core = part(new THREE.BoxGeometry(0.35 * s, 0.45 * s, 0.35 * s, 2, 2, 2), T.reactor, 0, 1.55 * s, 0.35 * s, 0, 0x60c0e0);
+    g.add(torso, head, core);
+    for (const sx of [-1, 1]) {
+      g.add(part(new THREE.BoxGeometry(0.25 * s, 0.85 * s, 0.25 * s, 1, 2, 1), T.rust, sx * 0.85 * s, 1.65 * s, 0));
+      g.add(part(new THREE.BoxGeometry(0.22 * s, 0.9 * s, 0.22 * s, 1, 2, 1), T.boneDark, sx * 0.85 * s, 0.45 * s, 0.15 * s));
+    }
+    g.add(part(new THREE.CylinderGeometry(0.9 * s, 1.1 * s, 0.35 * s, 6), T.rust, 0, 0.18 * s, 0));
+    g.userData.anim = { body: torso, core };
   }
+  g.userData.feetY = 0;
   return g;
 }
 
@@ -105,6 +128,8 @@ export function animateEnemy(e, dt, moving) {
   if (a.rl) a.rl.rotation.x = -s * 0.45;
   if (a.la) a.la.rotation.x = -s * 0.35;
   if (a.ra) a.ra.rotation.x = s * 0.35;
+  if (a.core) a.core.position.y += Math.sin(e.animT * 2.2) * 0.002;
+  if (a.body && e.boss) a.body.rotation.y = Math.sin(e.animT * 0.6) * 0.08;
 }
 
 export function updateEnemies(ctx, dt) {

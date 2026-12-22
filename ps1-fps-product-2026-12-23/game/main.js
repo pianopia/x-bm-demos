@@ -3,7 +3,7 @@ import * as THREE from './vendor/three.module.js';
 import { T, M, U, computeBounce, createPipeline, meshToLambert } from './render.js';
 import { initAudio, playBgm, stopBgm, setMuted, isMuted, setBgmVol, sfx } from './audio.js';
 import { LEVELS, buildLevel, collideXZ, openDoor } from './levels.js';
-import { ENEMY_TYPES, spawnEnemy, updateEnemies, BOSSES } from './enemies.js';
+import { ENEMY_TYPES, spawnEnemy, updateEnemies, BOSSES, buildEnemyMesh } from './enemies.js';
 import { WEAPONS, applyWeapon, createGunRig, showWeapon, getActiveGun } from './weapons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -54,6 +54,7 @@ const look = { on: false, id: -1, lx: 0, ly: 0, drag: 0, t0: 0 };
 let pointerLocked = false;
 let nearPickup = null;
 let bannerTimer = 0;
+let bounceAcc = 0;
 
 const R = new THREE.WebGLRenderer({ antialias: false });
 R.setPixelRatio(1);
@@ -65,6 +66,9 @@ S.background = new THREE.Color(0x050508);
 const cam = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 55);
 S.add(cam);
 const pipeline = createPipeline(R);
+// Indoor FPS: disable outdoor-only moon term (uOutZ gate); neko-cart / knowhow pattern
+U.uOutZ.value = -1e5;
+U.uMoonC.value.set(0.14, 0.13, 0.16);
 const ray = new THREE.Raycaster();
 
 const enemies = [];
@@ -75,6 +79,72 @@ let colliders = [];
 
 const { gun, parts: gunParts } = createGunRig(cam);
 let muzzleT = 0;
+let wpnSwapT = 0;
+
+const titleWorld = new THREE.Group();
+S.add(titleWorld);
+let menuCamT = 0;
+const MENU_MODES = new Set(['title', 'options', 'briefing', 'loading', 'pause', 'gameover', 'clear', 'ending', 'credits']);
+
+(function buildTitleWorld() {
+  const tile = (geo, tex, pos, rot, rep = [1, 1]) => {
+    const m = new THREE.Mesh(geo, M(tex, rep, 0));
+    m.position.set(...pos);
+    if (rot) m.rotation.set(...rot);
+    titleWorld.add(m);
+    return m;
+  };
+  tile(new THREE.PlaneGeometry(16, 16, 10, 10), T.floor, [0, 0, 0], [-Math.PI / 2, 0, 0], [8, 8]);
+  tile(new THREE.PlaneGeometry(16, 16, 10, 10), T.plaster, [0, 3.2, 0], [Math.PI / 2, 0, 0], [8, 8]);
+  for (let x = -7; x <= 7; x += 2) {
+    tile(new THREE.BoxGeometry(2, 3.2, 0.35, 2, 4, 1), T.brick, [x, 1.6, -8], null);
+    tile(new THREE.BoxGeometry(2, 3.2, 0.35, 2, 4, 1), T.brick, [x, 1.6, 8], [0, Math.PI, 0]);
+  }
+  tile(new THREE.BoxGeometry(0.35, 3.2, 16, 1, 4, 8), T.labWall, [-8, 1.6, 0]);
+  tile(new THREE.BoxGeometry(0.35, 3.2, 16, 1, 4, 8), T.labWall, [8, 1.6, 0]);
+  tile(new THREE.BoxGeometry(1.2, 2.4, 1.2, 2, 3, 2), T.reactor, [3, 1.2, -5], [0, 0.4, 0], [1, 2]);
+  const zm = buildEnemyMesh({ model: 'zombie', variant: 'brute' });
+  zm.position.set(-1, 0, -3.5);
+  zm.rotation.y = 0.6;
+  titleWorld.add(zm);
+  const sk = buildEnemyMesh({ model: 'skeleton', variant: 'runner' });
+  sk.position.set(2.5, 0, -5);
+  sk.rotation.y = -0.8;
+  titleWorld.add(sk);
+  titleWorld.userData.lights = [
+    { pos: [0, 2.8, 3], col: [1, 0.72, 0.42] },
+    { pos: [-5, 2.2, -2], col: [0.45, 0.65, 1] },
+    { pos: [5, 2.4, -4], col: [0.9, 0.35, 0.35] },
+  ];
+})();
+
+function menuSceneActive() {
+  return MENU_MODES.has(mode) || $('stageSelect')?.style.display === 'flex';
+}
+
+function updateMenuScene(dt) {
+  menuCamT += dt;
+  const t = menuCamT * 0.26;
+  cam.position.set(Math.sin(t) * 5, 2.05, Math.cos(t) * 5 + 1);
+  cam.lookAt(0, 1.15, -4);
+  U.uAmb.value.set(0.4, 0.36, 0.32);
+  U.uFogC.value.set(0.14, 0.12, 0.16);
+  U.uFogD.value = 0.022;
+  lights.length = 0;
+  titleWorld.userData.lights.forEach((L) => {
+    lights.push({ pos: new THREE.Vector3(...L.pos), col: new THREE.Color(L.col[0], L.col[1], L.col[2]).multiplyScalar(6.5) });
+  });
+  refreshLightUniforms();
+  computeBounce(lights, titleWorld.children.filter((c) => c.isMesh));
+}
+
+function setWorldVisibility() {
+  const menu = menuSceneActive();
+  titleWorld.visible = menu;
+  if (levelRuntime?.group) levelRuntime.group.visible = !menu && mode === 'play';
+  gun.visible = mode === 'play';
+  for (const e of enemies) if (e.mesh) e.mesh.visible = !menu && e.alive;
+}
 
 function setMeshEmissive(mesh, r, g, b) {
   if (mesh?.material?.uniforms?.uEmi) mesh.material.uniforms.uEmi.value.setRGB(r, g, b);
@@ -98,19 +168,32 @@ function enableFallbackRenderer() {
 if (fallbackMode) enableFallbackRenderer();
 
 const lights = [];
+const FLASH_IDX = 3;
 function syncSceneLook(def) {
   U.uFogC.value.set(...def.fog);
   U.uFogD.value = def.fogD;
   U.uAmb.value.set(...def.amb);
   lights.length = 0;
   def.lights.forEach((L) => {
-    lights.push({ pos: new THREE.Vector3(...L.pos), col: new THREE.Color(L.col[0], L.col[1], L.col[2]).multiplyScalar(3.2) });
+    lights.push({ pos: new THREE.Vector3(...L.pos), col: new THREE.Color(L.col[0], L.col[1], L.col[2]).multiplyScalar(5.5) });
   });
+  refreshLightUniforms();
+  computeBounce(lights, solids);
+}
+function refreshLightUniforms() {
+  for (let i = 0; i < 8; i++) {
+    U.uLP.value[i].set(0, -90, 0);
+    U.uLC.value[i].set(0, 0, 0);
+  }
   lights.forEach((L, i) => {
     U.uLP.value[i].copy(L.pos);
     U.uLC.value[i].set(L.col.r, L.col.g, L.col.b);
   });
-  computeBounce(lights, solids);
+  if (mode === 'play') {
+    const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+    U.uLP.value[FLASH_IDX].set(player.pos.x + fx * 0.25, player.pos.y - 0.05, player.pos.z + fz * 0.25);
+    U.uLC.value[FLASH_IDX].set(2.8, 2.4, 2.0);
+  }
 }
 
 function syncCameraFromPlayer() {
@@ -153,6 +236,7 @@ function showPanel(id) {
 
 function setMode(m) {
   mode = m;
+  setWorldVisibility();
   if (m === 'title') {
     showPanel('title');
     stopBgm();
@@ -260,6 +344,15 @@ function updateGunAnim(dt) {
   } else {
     gun.rotation.x *= 0.82;
     if (g.slide) g.slide.position.z += (-0.18 - g.slide.position.z) * Math.min(1, dt * 14);
+  }
+  if (wpnSwapT > 0) {
+    wpnSwapT -= dt;
+    const p = 1 - wpnSwapT / 0.35;
+    gun.position.y = -0.15 + Math.sin(p * Math.PI) * 0.12;
+    gun.rotation.z = Math.sin(p * Math.PI * 2) * 0.15;
+  } else {
+    gun.position.y += (0 - gun.position.y) * Math.min(1, dt * 10);
+    gun.rotation.z *= 0.82;
   }
 }
 
@@ -392,6 +485,8 @@ function switchWeapon(dir) {
   const ni = (i + dir + order.length) % order.length;
   applyWeapon(player, order[ni]);
   showWeapon(gunParts, player.weapon);
+  wpnSwapT = 0.35;
+  gun.position.y = -0.08;
   player.ammo = Math.min(player.ammo, player.magSize);
   sfx.menu();
   updateHud();
@@ -399,13 +494,13 @@ function switchWeapon(dir) {
 
 // ---- Pickups & interact
 function spawnWorldPickup(def) {
-  let tex = T.herb, geo = new THREE.BoxGeometry(0.35, 0.35, 0.35, 1, 1, 1), y = 0.22;
-  if (def.kind === 'ammo') { tex = T.ammoBox; geo = new THREE.BoxGeometry(0.45, 0.28, 0.35, 1, 1, 1); y = 0.18; }
-  else if (def.kind === 'medkit') tex = T.medkit;
-  else if (def.kind === 'keyRed') tex = T.keyRed;
-  else if (def.kind === 'keyBlue') tex = T.keyBlue;
-  else if (def.kind === 'weapon') tex = T.metal;
-  const mesh = new THREE.Mesh(geo, M(tex, [1, 1], def.kind.includes('key') ? 0x221111 : 0));
+  let tex = T.herb, geo = new THREE.BoxGeometry(0.35, 0.35, 0.35, 1, 1, 1), y = 0.22, emi = 0;
+  if (def.kind === 'ammo') { tex = T.ammoBox; geo = new THREE.BoxGeometry(0.45, 0.28, 0.35, 1, 1, 1); y = 0.18; emi = 0x101008; }
+  else if (def.kind === 'medkit') { tex = T.medkit; emi = 0x180808; }
+  else if (def.kind === 'keyRed') { tex = T.keyRed; emi = 0x501818; }
+  else if (def.kind === 'keyBlue') { tex = T.keyBlue; emi = 0x183050; }
+  else if (def.kind === 'weapon') { tex = T.metal; emi = 0x151510; }
+  const mesh = new THREE.Mesh(geo, M(tex, [1, 1], emi));
   mesh.position.set(def.x, y, def.z);
   if (levelRuntime?.group) levelRuntime.group.add(mesh);
   else S.add(mesh);
@@ -510,7 +605,7 @@ function loadLevel(idx) {
   waveSpawned.clear();
   levelTime = 0;
 
-  levelRuntime = buildLevel(S, def, meshToLambert);
+  levelRuntime = buildLevel(S, def, fallbackMode ? meshToLambert : null);
   solids = levelRuntime.solids;
   colliders = levelRuntime.colliders;
 
@@ -527,6 +622,7 @@ function loadLevel(idx) {
   save.checkpoint = { level: idx + 1, score, hp: player.hp, weapons: [...player.owned] };
   persist();
   updateHud();
+  setWorldVisibility();
 }
 
 function spawnWaveEntry(w) {
@@ -771,6 +867,9 @@ function updatePlay(dt) {
   updatePickups(dt);
   updateFx(dt);
   updateGunAnim(dt);
+  refreshLightUniforms();
+  bounceAcc -= dt;
+  if (bounceAcc <= 0 && solids.length) { bounceAcc = 0.4; computeBounce(lights, solids); }
 
   if (bannerTimer > 0) {
     bannerTimer -= dt;
@@ -788,13 +887,16 @@ function refreshTitle() {
 
 $('btnStart').onclick = () => { sfx.menu(); beginGame(0); };
 $('btnContinue').onclick = () => { sfx.menu(); beginGame(clamp((save.checkpoint?.level || 1) - 1, 0, 2)); };
+const STAGE_THUMB = ['linear-gradient(135deg,#5a5048,#2a2820)', 'linear-gradient(135deg,#3a4858,#1a2838)', 'linear-gradient(135deg,#284858,#102030)'];
 $('btnSelect').onclick = () => {
   sfx.menu();
   hidePanels();
   $('stageSelect').style.display = 'flex';
+  setWorldVisibility();
   $('stageList').innerHTML = LEVELS.map((lv, i) => {
     const lock = i + 1 > save.progress.unlocked;
     return `<button type="button" class="stageBtn" data-i="${i}" ${lock ? 'disabled' : ''}>
+      <div class="stage-thumb" style="background:${STAGE_THUMB[i]}"></div>
       <span class="sn">STAGE ${lv.id}${save.progress.cleared[i] ? ' ✓' : ''}</span>
       <span class="nm">${lv.name}</span>
       <span class="en">${lv.en}</span>
@@ -870,11 +972,13 @@ const clk = new THREE.Clock();
 function loop() {
   const dt = Math.min(clk.getDelta(), 0.05);
   pollKeys();
-  syncCameraFromPlayer();
+  if (menuSceneActive()) updateMenuScene(dt);
+  else syncCameraFromPlayer();
   if (mode === 'play') updatePlay(dt);
+  else setWorldVisibility();
   updateHud();
-  const fade = mode === 'title' ? 0.2 : 0;
-  const ok = !fallbackMode && pipeline.render(S, cam, 'ps1', fade);
+  const fade = menuSceneActive() ? 0.12 : 0;
+  const ok = !fallbackMode && pipeline.render(S, cam, 'ps1b', fade);
   if (!ok) {
     enableFallbackRenderer();
     R.setRenderTarget(null);
@@ -889,4 +993,11 @@ refreshTitle();
 setMode('title');
 loop();
 
-window.__deadStratum = { mode, player, LEVELS, save, beginGame };
+window.__deadStratum = {
+  get mode() { return mode; },
+  player, LEVELS, save, beginGame, enemies, levelRuntime: () => levelRuntime,
+  spawnBoss(kind = 'warden') {
+    const sp = levelRuntime?.markers?.bossSpawn || [0, -4];
+    return spawnEnemy(S, enemies, kind, sp[0], sp[1], { boss: true });
+  },
+};

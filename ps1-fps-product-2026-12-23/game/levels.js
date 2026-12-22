@@ -13,8 +13,8 @@ export const LEVELS = [
     briefing: '地下施設 B1。赤いカードキーを回収し、封鎖扉を開けて搬入口へ向かえ。変異体が徘徊している。',
     bgm: 'facility',
     fog: [0.55, 0.52, 0.48],
-    fogD: 0.045,
-    amb: [0.08, 0.07, 0.06],
+    fogD: 0.032,
+    amb: [0.32, 0.28, 0.24],
     lights: [
       { pos: [-8, 2.5, -6], col: [1.0, 0.7, 0.4] },
       { pos: [10, 2.4, 8], col: [0.5, 0.65, 1.0] },
@@ -54,8 +54,8 @@ export const LEVELS = [
     briefing: '研究区画。青キーと電源スイッチを起動して、セキュリティ扉を解除。中ボス「鉄の番犬」に注意。',
     bgm: 'lab',
     fog: [0.12, 0.18, 0.22],
-    fogD: 0.052,
-    amb: [0.06, 0.08, 0.1],
+    fogD: 0.038,
+    amb: [0.24, 0.26, 0.32],
     lights: [
       { pos: [-12, 2.4, 0], col: [0.4, 0.9, 1.0] },
       { pos: [12, 2.4, -4], col: [0.9, 0.5, 0.9] },
@@ -101,8 +101,8 @@ export const LEVELS = [
     bgm: 'reactor',
     bossBgm: 'boss',
     fog: [0.08, 0.12, 0.18],
-    fogD: 0.058,
-    amb: [0.05, 0.07, 0.12],
+    fogD: 0.042,
+    amb: [0.2, 0.24, 0.34],
     lights: [
       { pos: [0, 3.2, 0], col: [0.3, 0.9, 1.2] },
       { pos: [-10, 2.3, -8], col: [1.0, 0.35, 0.2] },
@@ -204,13 +204,20 @@ export function buildLevel(scene, levelDef, meshToLambert) {
     sw.mesh = m;
   }
 
-  // Reactor core prop on level 3
   if (levelDef.id === 3) {
     addSolid(new THREE.CylinderGeometry(2.2, 2.8, 1.2, 6), T.reactor, [1, 1], [0, 0.6, -4], [0, 0, 0], 0x204050);
     addSolid(new THREE.CylinderGeometry(0.8, 1.2, 2.5, 6), T.reactor, [1, 1], [0, 1.8, -4], [0, 0, 0], 0x4080a0);
+    for (const [x, z] of [[-6, -6], [6, -6], [-6, 4], [6, 4], [0, 6]]) {
+      addSolid(new THREE.CylinderGeometry(0.35, 0.45, 2.8, 6), T.rust, [1, 2], [x, 1.4, z]);
+      addSolid(new THREE.BoxGeometry(0.2, 0.15, 0.2, 1, 1, 1), T.hazard, [1, 1], [x, 2.85, z], [0, 0, 0], 0x221100);
+    }
+    addSolid(new THREE.BoxGeometry(4, 0.5, 4, 2, 1, 2), T.metal, [2, 1], [0, 0.25, 2]);
+  }
+  if (levelDef.id === 2) {
+    for (const x of [-5, 0, 5]) addSolid(new THREE.BoxGeometry(1.4, 0.9, 0.6, 2, 1, 1), T.labTile, [1, 1], [x, 0.45, -2], [0, 0.2, 0], 0x102018);
   }
 
-  group.traverse((o) => meshToLambert?.(o));
+  if (meshToLambert) group.traverse((o) => meshToLambert(o));
 
   return {
     group,

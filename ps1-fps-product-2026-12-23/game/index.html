@@ -20,7 +20,14 @@
     html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:ui-monospace,"Cascadia Mono","Hiragino Sans",monospace;touch-action:none;color:#e8e4dc}
     canvas{display:block;width:100%;height:100%;touch-action:none}
     .scan{pointer-events:none;position:fixed;inset:0;z-index:4;background:repeating-linear-gradient(0deg,#0000,#0000 2px,#0002 2px,#0002 4px);mix-blend-mode:multiply;opacity:.35}
-    .panel{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:linear-gradient(#0a0c14ee,#050508f5);text-align:center;gap:12px}
+    #uiVignette{pointer-events:none;position:fixed;inset:0;z-index:3;background:radial-gradient(ellipse at center,transparent 35%,#000a 75%,#000d 100%)}
+    .panel{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;padding:20px;background:transparent;text-align:center;gap:12px}
+    .ps1-frame{position:relative;border:4px solid #6a8a72;box-shadow:inset 0 0 0 2px #1e2e28,inset 0 0 28px #000c,0 0 48px #000e;padding:22px 28px;max-width:min(460px,94vw);background:linear-gradient(180deg,#101820e8,#080c10f0)}
+    .ps1-frame::before,.ps1-frame::after{content:"";position:absolute;width:12px;height:12px;border:2px solid #a8c8b0}
+    .ps1-frame::before{top:6px;left:6px;border-right:none;border-bottom:none}
+    .ps1-frame::after{bottom:6px;right:6px;border-left:none;border-top:none}
+    .menu-cursor{display:inline-block;animation:blink 1s step-end infinite;color:#ff9060;margin-right:6px}
+    @keyframes blink{50%{opacity:0}}
     .panel h1{margin:0;font-size:clamp(20px,4.5vw,28px);letter-spacing:.12em;text-shadow:0 0 12px #4a8a6a}
     .panel h2{margin:0;font-size:clamp(14px,3vw,18px);color:#9ab;font-weight:600;letter-spacing:.2em}
   p{margin:0;opacity:.82;font-size:14px;line-height:1.65;max-width:420px}
@@ -30,7 +37,8 @@
     button.small{font-size:13px;padding:8px 16px;opacity:.9}
     button:disabled{opacity:.35;cursor:not-allowed}
     .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:8px}
-    #titleLogo{font-size:clamp(26px,6vw,36px);color:#c9e8d8}
+    #titleLogo{font-size:clamp(28px,7vw,40px);color:#e8fff4;text-shadow:2px 2px 0 #284038,-2px 0 12px #3a8a60,0 0 24px #1a5040;letter-spacing:.25em}
+    .logo-sub{color:#8ab;font-size:11px;letter-spacing:.35em;margin-top:4px}
     #hud{position:fixed;inset:0;pointer-events:none;z-index:5;display:none}
     #stats{position:absolute;top:10px;left:12px;font-size:13px;line-height:1.55;text-shadow:0 1px 3px #000}
     #levelTag{position:absolute;top:10px;left:50%;transform:translateX(-50%);font-size:12px;color:#9ab;letter-spacing:.08em;text-shadow:0 1px 3px #000}
@@ -60,9 +68,13 @@
     #dmgFlash.on{opacity:1}
     #hsPop{position:fixed;left:50%;top:36%;transform:translate(-50%,-50%);z-index:9;color:#ff3a2a;font-weight:900;font-size:clamp(20px,5vw,36px);letter-spacing:.12em;text-shadow:0 0 8px #000;opacity:0}
     #hsPop.show{opacity:1}
-    #stageSelect{position:fixed;inset:0;z-index:22;display:none;flex-direction:column;align-items:center;padding:24px;background:#080a10f0;overflow:auto}
+    #stageSelect{position:fixed;inset:0;z-index:22;display:none;flex-direction:column;align-items:center;padding:24px;background:transparent;overflow:auto}
     #stageList{display:grid;gap:12px;width:min(440px,100%);margin-top:16px}
-    .stageBtn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;width:100%}
+    .stageBtn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;width:100%;border:3px solid #4a6a58;background:#0c1418e0;box-shadow:inset 0 0 16px #000a}
+    .stageBtn:hover:not(:disabled){border-color:#8aba9a}
+    .stage-thumb{width:100%;height:52px;margin-bottom:6px;background:linear-gradient(135deg,#2a3848,#1a2830);border:2px solid #3a5048;position:relative;overflow:hidden}
+    .stage-thumb::after{content:"PREVIEW";position:absolute;right:8px;bottom:6px;font-size:9px;opacity:.5;letter-spacing:.15em}
+    .ending-banner{font-size:clamp(22px,5vw,32px);color:#70ffa0;text-shadow:0 0 12px #208050;letter-spacing:.2em;margin:8px 0}
     .stageBtn .sn{font-size:12px;color:#8aba9a}
     .stageBtn .nm{font-size:16px}
     .stageBtn .en{font-size:11px;opacity:.7;letter-spacing:.08em}
@@ -73,26 +85,33 @@
 </head>
 <body>
   <div class="scan"></div>
+  <div id="uiVignette"></div>
   <div id="title" class="panel" style="display:flex">
-    <div id="titleLogo">深層死域</div>
-    <h2>DEAD STRATUM</h2>
-    <p id="titleSub">地下研究施設からの脱出 — PS1風 FPS</p>
-    <div class="row">
-      <button type="button" id="btnStart" class="big">▶ はじめから</button>
-      <button type="button" id="btnContinue" style="display:none">▶ つづき</button>
+    <div class="ps1-frame">
+      <div id="titleLogo">深層死域</div>
+      <div class="logo-sub">DEAD STRATUM</div>
+      <p id="titleSub">地下研究施設からの脱出</p>
+      <div class="row">
+        <button type="button" id="btnStart" class="big"><span class="menu-cursor">▶</span>はじめから</button>
+        <button type="button" id="btnContinue" style="display:none"><span class="menu-cursor">▶</span>つづき</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btnSelect" class="small">ステージ選択</button>
+        <button type="button" id="btnOptions" class="small">OPTIONS</button>
+      </div>
+      <p style="font-size:11px;margin-top:10px;opacity:.65">© URBAN BIO-LABS / 1998</p>
     </div>
-    <div class="row">
-      <button type="button" id="btnSelect" class="small">ステージ選択</button>
-      <button type="button" id="btnOptions" class="small">OPTIONS</button>
-    </div>
-    <p style="font-size:12px;margin-top:8px">左:移動　右:視点+タップ射撃　PC: WASD・マウス・クリック</p>
+    <p style="font-size:11px;opacity:.55;margin-top:12px">左:移動　右:視点+タップ射撃</p>
   </div>
   <div id="stageSelect">
+    <div class="ps1-frame" style="max-width:min(520px,96vw)">
     <h2>STAGE SELECT</h2>
     <button type="button" class="small" onclick="document.getElementById('stageSelect').style.display='none';document.getElementById('title').style.display='flex'">戻る</button>
     <div id="stageList"></div>
+    </div>
   </div>
   <div id="options" class="panel">
+    <div class="ps1-frame">
     <h2>OPTIONS</h2>
     <label>BGM 音量 <input type="range" id="optVol" min="0" max="100" value="28"></label>
     <label>感度 <input type="range" id="optSens" min="50" max="200" value="100"></label>
@@ -101,24 +120,30 @@
       <select id="optDiff"><option value="easy">EASY</option><option value="normal" selected>NORMAL</option><option value="hard">HARD</option></select>
     </label>
     <div class="row"><button type="button" id="btnOptSave">決定</button><button type="button" id="btnOptBack" class="small">戻る</button></div>
+    </div>
   </div>
   <div id="briefing" class="panel">
+    <div class="ps1-frame">
     <h2 id="briefTitle">BRIEFING</h2>
     <p id="briefTxt"></p>
     <div class="row"><button type="button" id="btnBriefGo" class="big">出撃</button><button type="button" id="btnBriefBack" class="small">戻る</button></div>
+    </div>
   </div>
-  <div id="loading" class="panel"><h2>LOADING</h2><p id="loadTxt">読み込み中…</p></div>
+  <div id="loading" class="panel"><div class="ps1-frame"><h2>LOADING</h2><p id="loadTxt">読み込み中…</p><p style="font-size:20px;letter-spacing:.3em;animation:blink 1s step-end infinite">●●●</p></div></div>
   <div id="pause" class="panel" style="display:none">
-    <h2>PAUSED</h2>
-    <div class="row"><button type="button" id="btnPauseResume">再開</button><button type="button" id="btnPauseQuit" class="small">タイトルへ</button></div>
+    <div class="ps1-frame"><h2>PAUSED</h2>
+    <div class="row" style="flex-direction:column;align-items:stretch;gap:8px"><button type="button" id="btnPauseResume">再開</button><button type="button" id="btnPauseQuit" class="small">タイトルへ</button></div></div>
   </div>
   <div id="gameover" class="panel"><h2>GAME OVER</h2><p id="goMsg"></p><p id="goScore"></p><div class="row"><button type="button" id="btnRetry">リトライ</button><button type="button" id="btnGoTitle" class="small">タイトル</button></div></div>
   <div id="clear" class="panel"><h2 id="clearTitle">STAGE CLEAR</h2><p id="clearSub"></p><p id="clearScore"></p><div class="row"><button type="button" id="btnNextStage" class="big">次のステージ</button><button type="button" id="btnClearTitle" class="small">タイトル</button></div></div>
   <div id="ending" class="panel">
-    <h2>MISSION COMPLETE</h2>
+    <div class="ps1-frame">
+    <div class="ending-banner">MISSION COMPLETE</div>
+    <h2 style="display:none">MISSION COMPLETE</h2>
     <p>炉心は停止した。あなたは死域を生還した。</p>
     <p id="endScore"></p>
     <div class="row"><button type="button" id="btnEndingCredits">CREDITS</button><button type="button" id="btnEndTitle" class="small">タイトル</button></div>
+    </div>
   </div>
   <div id="credits" class="panel">
     <h2>CREDITS</h2>

@@ -26,7 +26,7 @@ float bayer(vec2 p){
 
 const LIGHT = `uniform vec3 uLP[${NL}];uniform vec3 uLC[${NL}];uniform vec3 uVP[${NV}];uniform vec3 uVN[${NV}];uniform vec3 uVC[${NV}];uniform int uNV;uniform float uBounce;uniform vec3 uAmb;uniform vec3 uMoonDir;uniform vec3 uMoonC;uniform float uOutZ;
 vec3 lightAt(vec3 p,vec3 n,float useB){float o=smoothstep(uOutZ-.3,uOutZ+.3,p.z);vec3 c=uAmb+uMoonC*(max(dot(n,uMoonDir),0.)+.2)*o;
- for(int i=0;i<${NL};i++){vec3 L=uLP[i]-p;float d=length(L)+1e-4;c+=uLC[i]*max(dot(n,L/d),0.)/(1.+.35*d*d);}
+ for(int i=0;i<${NL};i++){vec3 L=uLP[i]-p;float d=length(L)+1e-4;c+=uLC[i]*max(dot(n,L/d),0.)/(1.+.14*d*d);}
  if(useB>0.){vec3 b=vec3(0);for(int j=0;j<${NV};j++){if(j>=uNV)break;vec3 L=uVP[j]-p;float d2=dot(L,L)+.25;vec3 l=L*inversesqrt(d2);b+=uVC[j]*max(dot(n,l),0.)*max(dot(uVN[j],-l),0.)/d2;}c+=b*uBounce*useB;}return c;}`;
 const VS = `uniform float uPS1,uAff,uGour,uSnap;uniform vec2 uRes;uniform float uUseB;${LIGHT}
 varying vec2 vUv;varying vec2 vUvW;varying float vW;varying vec3 vP;varying vec3 vN;varying vec3 vG;uniform vec2 uRep;
