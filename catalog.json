@@ -4,6 +4,20 @@
   "github": "https://github.com/pianopia/x-bm-demos",
   "demos": [
     {
+      "id": "ps1-fps-product-2026-12-23",
+      "title": "深層死域 DEAD STRATUM (PS1 story FPS)",
+      "date": "2026-12-23",
+      "path": "./ps1-fps-product-2026-12-23/",
+      "tags": [
+        "three.js",
+        "PS1",
+        "FPS",
+        "8bit",
+        "game"
+      ],
+      "blurb": "PS1時代の商業FPSを意識した製品版デモ。タイトル／オプション／ブリーフィング、全3ステージ（キー・扉・スイッチ）、ピストル→散弾→SMG、中ボス＆炉心ボス、コンティニュー・セーブ、エンディング＆クレジット。低解像度・頂点スナップ・アフィン・ディザ。"
+    },
+    {
       "id": "ps1-neko-cart-shoot-2026-10-30",
       "title": "PS1 ねこカート・シューター (on-rails gun)",
       "date": "2026-10-30",

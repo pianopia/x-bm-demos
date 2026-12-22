@@ -1,0 +1,892 @@
+// DEAD STRATUM — PS1-style story FPS (product build)
+import * as THREE from './vendor/three.module.js';
+import { T, M, U, computeBounce, createPipeline, meshToLambert } from './render.js';
+import { initAudio, playBgm, stopBgm, setMuted, isMuted, setBgmVol, sfx } from './audio.js';
+import { LEVELS, buildLevel, collideXZ, openDoor } from './levels.js';
+import { ENEMY_TYPES, spawnEnemy, updateEnemies, BOSSES } from './enemies.js';
+import { WEAPONS, applyWeapon, createGunRig, showWeapon, getActiveGun } from './weapons.js';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const horizDistXZ = (x1, z1, x2, z2) => Math.hypot(x1 - x2, z1 - z2);
+
+const SAVE_KEY = 'deadStratum.save.v2';
+const save = (() => {
+  try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; }
+})();
+save.settings = save.settings || { vol: 0.28, sens: 1, invert: false, difficulty: 'normal' };
+save.progress = save.progress || { unlocked: 1, cleared: [0, 0, 0], continues: 3 };
+save.weapons = save.weapons || { shotgun: false, smg: false };
+const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { } };
+
+const STICK_R = 56;
+const FIRE_DRAG_MAX = 14;
+const FIRE_TAP_MS = 220;
+const PICKUP_R = 1.55;
+const PICKUP_BTN_R = 2.0;
+const HEART_SLOTS = 8;
+const DIFF = { easy: { hp: 50, dmgIn: 0.8 }, normal: { hp: 40, dmgIn: 1 }, hard: { hp: 28, dmgIn: 1.35 } };
+
+/** @type {'title'|'briefing'|'loading'|'play'|'pause'|'gameover'|'clear'|'ending'|'credits'|'options'} */
+let mode = 'title';
+let levelIdx = 0;
+let levelTime = 0;
+let levelRuntime = null;
+let keysHave = { red: false, blue: false };
+let switchOn = false;
+let bossDead = false;
+let waveSpawned = new Set();
+let continuesLeft = save.progress.continues ?? 3;
+let score = 0;
+let stats = { kills: 0, headshots: 0, shots: 0 };
+
+const player = {
+  hp: 40, maxHp: 40, herbs: 0, ammo: 12, reserve: 36,
+  reloading: false, reloadT: 0, reloadDur: 0.85,
+  yaw: 0, pitch: 0, pos: new THREE.Vector3(0, 1.6, 9), speed: 4.2,
+  fireCd: 0, fireRate: 0.14, hurtI: 0, shake: 0, weapon: 'pistol', wpnDef: WEAPONS.pistol,
+  owned: new Set(['pistol']),
+};
+
+const move = { x: 0, z: 0 };
+const stick = { on: false, id: -1, ox: 0, oy: 0 };
+const look = { on: false, id: -1, lx: 0, ly: 0, drag: 0, t0: 0 };
+let pointerLocked = false;
+let nearPickup = null;
+let bannerTimer = 0;
+
+const R = new THREE.WebGLRenderer({ antialias: false });
+R.setPixelRatio(1);
+R.setSize(innerWidth, innerHeight);
+document.body.prepend(R.domElement);
+
+const S = new THREE.Scene();
+S.background = new THREE.Color(0x050508);
+const cam = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 55);
+S.add(cam);
+const pipeline = createPipeline(R);
+const ray = new THREE.Raycaster();
+
+const enemies = [];
+const pickups = [];
+const worldPickups = [];
+let solids = [];
+let colliders = [];
+
+const { gun, parts: gunParts } = createGunRig(cam);
+let muzzleT = 0;
+
+function setMeshEmissive(mesh, r, g, b) {
+  if (mesh?.material?.uniforms?.uEmi) mesh.material.uniforms.uEmi.value.setRGB(r, g, b);
+  else if (mesh?.material?.emissive) mesh.material.emissive.setRGB(r, g, b);
+}
+function setRootEmissive(root, r, g, b) {
+  root?.traverse((o) => { if (o.isMesh) setMeshEmissive(o, r, g, b); });
+}
+
+let fallbackMode = !pipeline.isEnabled();
+function enableFallbackRenderer() {
+  if (fallbackMode) return;
+  fallbackMode = true;
+  pipeline.disable();
+  S.add(new THREE.AmbientLight(0x707088, 0.65));
+  const d = new THREE.DirectionalLight(0xffd0a8, 1.15);
+  d.position.set(-4, 7, 3);
+  S.add(d);
+  S.traverse(meshToLambert);
+}
+if (fallbackMode) enableFallbackRenderer();
+
+const lights = [];
+function syncSceneLook(def) {
+  U.uFogC.value.set(...def.fog);
+  U.uFogD.value = def.fogD;
+  U.uAmb.value.set(...def.amb);
+  lights.length = 0;
+  def.lights.forEach((L) => {
+    lights.push({ pos: new THREE.Vector3(...L.pos), col: new THREE.Color(L.col[0], L.col[1], L.col[2]).multiplyScalar(3.2) });
+  });
+  lights.forEach((L, i) => {
+    U.uLP.value[i].copy(L.pos);
+    U.uLC.value[i].set(L.col.r, L.col.g, L.col.b);
+  });
+  computeBounce(lights, solids);
+}
+
+function syncCameraFromPlayer() {
+  const sh = player.shake;
+  if (sh > 0.001) {
+    cam.position.set(player.pos.x + (Math.random() - 0.5) * sh, player.pos.y + (Math.random() - 0.5) * sh * 0.6, player.pos.z + (Math.random() - 0.5) * sh);
+  } else cam.position.copy(player.pos);
+  cam.rotation.order = 'YXZ';
+  cam.rotation.y = player.yaw;
+  cam.rotation.x = player.pitch;
+}
+
+// ---- UI helpers
+function toast(msg) {
+  const stack = $('toastStack');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  stack.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 320); }, 2400);
+}
+function banner(title, sub, dur = 2.2) {
+  $('bannerT').textContent = title;
+  $('bannerS').textContent = sub || '';
+  $('banner').classList.add('show');
+  bannerTimer = dur;
+}
+function hidePanels() {
+  for (const id of ['title', 'options', 'briefing', 'pause', 'gameover', 'clear', 'ending', 'credits', 'loading']) {
+    const el = $(id); if (el) el.style.display = 'none';
+  }
+}
+function showPanel(id) {
+  hidePanels();
+  $(id).style.display = 'flex';
+  $('hud').style.display = id === 'play' || mode === 'play' ? 'block' : 'none';
+  $('touchUi').style.display = mode === 'play' ? 'block' : 'none';
+}
+
+function setMode(m) {
+  mode = m;
+  if (m === 'title') {
+    showPanel('title');
+    stopBgm();
+    playBgm('title');
+    $('hud').style.display = 'none';
+    $('touchUi').style.display = 'none';
+    gun.visible = false;
+  } else if (m === 'options') {
+    showPanel('options');
+  } else if (m === 'briefing') {
+    showPanel('briefing');
+  } else if (m === 'loading') {
+    showPanel('loading');
+  } else if (m === 'play') {
+    hidePanels();
+    $('hud').style.display = 'block';
+    $('touchUi').style.display = 'block';
+    gun.visible = true;
+    const def = LEVELS[levelIdx];
+    playBgm(def.bgm || 'facility');
+    setBgmVol(save.settings.vol);
+  } else if (m === 'pause') {
+    $('pause').style.display = 'flex';
+  } else if (m === 'gameover') {
+    showPanel('gameover');
+    stopBgm();
+    sfx.over();
+  } else if (m === 'clear') {
+    showPanel('clear');
+  } else if (m === 'ending') {
+    showPanel('ending');
+    playBgm('ending');
+  } else if (m === 'credits') {
+    showPanel('credits');
+  }
+}
+
+function updateHud() {
+  const hp = clamp(player.hp | 0, 0, player.maxHp);
+  const per = player.maxHp / HEART_SLOTS;
+  const filled = hp <= 0 ? 0 : Math.min(HEART_SLOTS, Math.ceil(hp / per));
+  $('hpHearts').textContent = '♥'.repeat(filled) + '♡'.repeat(HEART_SLOTS - filled);
+  $('hpVal').textContent = `${hp}/${player.maxHp}`;
+  $('ammo').textContent = `${player.ammo} / ${player.reserve}`;
+  $('herbs').textContent = `${player.herbs}`;
+  $('weaponName').textContent = WEAPONS[player.weapon]?.name || '';
+  $('levelTag').textContent = LEVELS[levelIdx] ? `STAGE ${LEVELS[levelIdx].id} · ${LEVELS[levelIdx].name}` : '';
+  $('scoreVal').textContent = `${score}`;
+  $('keyHud').textContent = `${keysHave.red ? '🔴' : '⚪'}${keysHave.blue ? '🔵' : '⚪'}`;
+}
+
+// ---- FX (hit / pickup)
+const fxParts = [];
+const FX_GEO = new THREE.BoxGeometry(0.05, 0.05, 0.05);
+const HIT_MATS = {
+  spark: new THREE.MeshBasicMaterial({ color: 0xffa020 }),
+  blood: new THREE.MeshBasicMaterial({ color: 0xa01010 }),
+  flash: new THREE.MeshBasicMaterial({ color: 0xffe080, transparent: true, opacity: 0.9, depthWrite: false }),
+};
+function hitFx(hit, head, rayDir) {
+  const pos = hit.point.clone();
+  const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : rayDir.clone().negate();
+  pos.addScaledVector(n, 0.04);
+  for (let i = 0; i < (head ? 14 : 8); i++) {
+    const m = new THREE.Mesh(FX_GEO, i % 2 ? HIT_MATS.spark : HIT_MATS.blood);
+    m.position.copy(pos);
+    m.userData.v = n.clone().add(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.5, Math.random() - 0.5)).normalize().multiplyScalar(1.5 + Math.random() * 2);
+    m.userData.life = 0.2 + Math.random() * 0.2;
+    m.userData.g = 8;
+    S.add(m); fxParts.push(m);
+  }
+  const f = new THREE.Mesh(FX_GEO, HIT_MATS.flash);
+  f.position.copy(pos); f.scale.setScalar(head ? 4 : 3);
+  f.userData.v = new THREE.Vector3(); f.userData.life = 0.07; f.userData.pop = true;
+  S.add(f); fxParts.push(f);
+}
+function updateFx(dt) {
+  for (let i = fxParts.length - 1; i >= 0; i--) {
+    const m = fxParts[i];
+    m.userData.life -= dt;
+    if (m.userData.life <= 0) { S.remove(m); fxParts.splice(i, 1); continue; }
+    m.position.addScaledVector(m.userData.v, dt);
+    if (m.userData.pop) m.scale.multiplyScalar(1 + dt * 10);
+    else m.userData.v.y -= (m.userData.g ?? 9) * dt;
+  }
+}
+
+function muzzleFlash() {
+  muzzleT = 0.07;
+  gunParts.muzzle.visible = true;
+  gunParts.muzzle.rotation.z = Math.random() * Math.PI;
+  gunParts.muzLight.intensity = 3.5;
+}
+function updateGunAnim(dt) {
+  if (muzzleT > 0) {
+    muzzleT -= dt;
+    if (muzzleT <= 0) { gunParts.muzzle.visible = false; gunParts.muzLight.intensity = 0; }
+    else gunParts.muzLight.intensity = 3.5 * (muzzleT / 0.07);
+  }
+  const g = getActiveGun(gunParts);
+  if (player.reloading) {
+    const t = 1 - player.reloadT / player.reloadDur;
+    gun.rotation.x = -0.12 - 0.4 * Math.sin(Math.min(1, t * 1.1) * Math.PI);
+    if (g.slide) g.slide.position.z = -0.18 - 0.12 * Math.sin(Math.min(1, t * 1.3) * Math.PI);
+  } else {
+    gun.rotation.x *= 0.82;
+    if (g.slide) g.slide.position.z += (-0.18 - g.slide.position.z) * Math.min(1, dt * 14);
+  }
+}
+
+function findEnemyFromHit(obj) {
+  for (const e of enemies) {
+    if (!e.alive || !e.mesh) continue;
+    let hit = false;
+    e.mesh.traverse((c) => { if (c === obj) hit = true; });
+    if (hit) return e;
+  }
+  return null;
+}
+function enemyHitMeshes() {
+  const arr = [];
+  for (const e of enemies) if (e.alive && e.mesh) e.mesh.traverse((c) => { if (c.isMesh) arr.push(c); });
+  return arr;
+}
+
+function damagePlayer(amount, source = '') {
+  if (player.hurtI > 0 || mode !== 'play') return;
+  const mult = DIFF[save.settings.difficulty]?.dmgIn ?? 1;
+  player.hp = Math.max(0, player.hp - Math.max(1, Math.round(amount * mult)));
+  player.hurtI = 0.85;
+  player.shake = 0.07;
+  sfx.hurt();
+  $('dmgFlash').classList.add('on');
+  setTimeout(() => $('dmgFlash').classList.remove('on'), 200);
+  if (source) toast(`💥 ${source}`);
+  updateHud();
+  if (player.hp <= 0) onPlayerDeath();
+}
+
+function onPlayerDeath() {
+  player.hp = 0;
+  if (continuesLeft > 0) {
+    continuesLeft--;
+    save.progress.continues = continuesLeft;
+    persist();
+    toast(`💀 DOWN… コンティニュー残り ${continuesLeft}`);
+    player.hp = Math.ceil(player.maxHp * 0.4);
+    player.hurtI = 2;
+    const [cx, cz] = levelRuntime.markers.spawn;
+    player.pos.set(cx, 1.6, cz);
+    sfx.checkpoint();
+    updateHud();
+    return;
+  }
+  setMode('gameover');
+  $('goScore').textContent = `SCORE ${score}`;
+  $('goMsg').textContent = `STAGE ${LEVELS[levelIdx].id} · ${LEVELS[levelIdx].name}`;
+}
+
+function killEnemy(e) {
+  e.alive = false;
+  sfx.death();
+  score += e.def.score || 100;
+  stats.kills++;
+  toast(`☠ ${e.def.name}`);
+  setRootEmissive(e.mesh, 1, 0.3, 0.15);
+  if (e.boss) {
+    bossDead = true;
+    sfx.clear();
+    banner('BOSS DOWN', e.def.name, 2.5);
+    playBgm(LEVELS[levelIdx].bossBgm ? 'reactor' : LEVELS[levelIdx].bgm);
+  }
+  setTimeout(() => { if (e.mesh) S.remove(e.mesh); e.mesh = null; }, 150);
+  updateHud();
+}
+
+function tryFire() {
+  if (mode !== 'play' || player.reloading) return;
+  if (player.fireCd > 0) return;
+  if (player.ammo <= 0) { sfx.empty(); return; }
+  const w = player.wpnDef;
+  player.ammo--;
+  player.fireCd = w.fireRate;
+  stats.shots++;
+  sfx.shoot(w.id);
+  muzzleFlash();
+  gun.rotation.x = -0.1;
+  const g = getActiveGun(gunParts);
+  if (g.slide) g.slide.position.z = -0.26;
+
+  const pellets = w.pellets || 1;
+  for (let p = 0; p < pellets; p++) {
+    const spread = w.spread || 0;
+    ray.setFromCamera(new THREE.Vector2((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread), cam);
+    const hits = ray.intersectObjects(enemyHitMeshes(), false);
+    const wallHit = ray.intersectObjects(solids, false)[0];
+    if (hits[0] && wallHit && wallHit.distance < hits[0].distance) continue;
+    if (hits[0]) {
+      const e = findEnemyFromHit(hits[0].object);
+      if (e) {
+        const head = hits[0].object.userData?.hitZone === 'head';
+        hitFx(hits[0], head, ray.ray.direction);
+        const dmg = head ? w.dmg * (w.headMult || 2) : w.dmg;
+        e.hp -= dmg;
+        e.flash = head ? 0.35 : 0.2;
+        if (head) { sfx.head(); stats.headshots++; $('hsPop').classList.add('show'); setTimeout(() => $('hsPop').classList.remove('show'), 600); }
+        else sfx.hit();
+        if (e.hp <= 0) killEnemy(e);
+      }
+    }
+  }
+  updateHud();
+}
+
+function startReload() {
+  if (mode !== 'play' || player.reloading || player.ammo === player.magSize || player.reserve <= 0) {
+    if (player.reserve <= 0) sfx.empty();
+    return;
+  }
+  player.reloading = true;
+  player.reloadT = player.reloadDur;
+  sfx.reload();
+}
+
+function useHerb() {
+  if (mode !== 'play' || player.herbs <= 0 || player.hp >= player.maxHp) return;
+  player.herbs--;
+  player.hp++;
+  sfx.pickup();
+  toast('🌿 +1♥');
+  updateHud();
+}
+
+function switchWeapon(dir) {
+  const order = ['pistol', 'shotgun', 'smg'].filter((id) => player.owned.has(id));
+  const i = order.indexOf(player.weapon);
+  const ni = (i + dir + order.length) % order.length;
+  applyWeapon(player, order[ni]);
+  showWeapon(gunParts, player.weapon);
+  player.ammo = Math.min(player.ammo, player.magSize);
+  sfx.menu();
+  updateHud();
+}
+
+// ---- Pickups & interact
+function spawnWorldPickup(def) {
+  let tex = T.herb, geo = new THREE.BoxGeometry(0.35, 0.35, 0.35, 1, 1, 1), y = 0.22;
+  if (def.kind === 'ammo') { tex = T.ammoBox; geo = new THREE.BoxGeometry(0.45, 0.28, 0.35, 1, 1, 1); y = 0.18; }
+  else if (def.kind === 'medkit') tex = T.medkit;
+  else if (def.kind === 'keyRed') tex = T.keyRed;
+  else if (def.kind === 'keyBlue') tex = T.keyBlue;
+  else if (def.kind === 'weapon') tex = T.metal;
+  const mesh = new THREE.Mesh(geo, M(tex, [1, 1], def.kind.includes('key') ? 0x221111 : 0));
+  mesh.position.set(def.x, y, def.z);
+  if (levelRuntime?.group) levelRuntime.group.add(mesh);
+  else S.add(mesh);
+  if (fallbackMode) meshToLambert(mesh);
+  const p = { ...def, mesh, taken: false };
+  worldPickups.push(p);
+  pickups.push(p);
+}
+
+function collectPickup(p) {
+  if (!p?.mesh || p.taken) return;
+  p.taken = true;
+  p.mesh.parent?.remove(p.mesh);
+  p.mesh = null;
+  if (p.kind === 'ammo') {
+    player.reserve += p.amount || 12;
+    toast(`📦 弾薬 +${p.amount || 12}`);
+    sfx.pickup();
+  } else if (p.kind === 'herb') {
+    player.herbs++;
+    toast('🌿 回復草');
+    sfx.pickup();
+  } else if (p.kind === 'medkit') {
+    player.hp = Math.min(player.maxHp, player.hp + 2);
+    toast('➕ 救急箱');
+    sfx.pickup();
+  } else if (p.kind === 'keyRed') {
+    keysHave.red = true;
+    toast('🔴 赤カードキー');
+    sfx.key();
+    openDoor(levelRuntime.doors, 'D1');
+    sfx.door();
+  } else if (p.kind === 'keyBlue') {
+    keysHave.blue = true;
+    toast('🔵 青カードキー');
+    sfx.key();
+  } else if (p.kind === 'weapon') {
+    player.owned.add(p.weaponId);
+    save.weapons[p.weaponId] = true;
+    applyWeapon(player, p.weaponId);
+    showWeapon(gunParts, player.weapon);
+    player.ammo = player.magSize;
+    toast(`🔫 ${WEAPONS[p.weaponId].name} 装備`);
+    sfx.pickup();
+    persist();
+  }
+  updateHud();
+}
+
+function tryInteract() {
+  if (mode !== 'play' || !levelRuntime) return;
+  for (const sw of levelRuntime.switches) {
+    if (horizDistXZ(player.pos.x, player.pos.z, sw.x, sw.z) < 1.6) {
+      if (!sw.on) {
+        sw.on = true;
+        switchOn = true;
+        sfx.switch();
+        toast('⚡ 電源 ON');
+        if (levelRuntime.levelDef.switchOpens) {
+          openDoor(levelRuntime.doors, levelRuntime.levelDef.switchOpens);
+          sfx.door();
+        }
+        setRootEmissive(sw.mesh, 0.2, 1, 0.3);
+      }
+      return;
+    }
+  }
+  if (nearPickup && !nearPickup.taken) collectPickup(nearPickup);
+}
+
+function updatePickups(dt) {
+  nearPickup = null;
+  let nearest = PICKUP_BTN_R + 1;
+  for (const p of pickups) {
+    if (!p.mesh || p.taken) continue;
+    p.mesh.rotation.y += dt * 1.2;
+    const h = horizDistXZ(player.pos.x, player.pos.z, p.x, p.z);
+    if (h < nearest) { nearest = h; nearPickup = p; }
+    if (mode === 'play' && h < PICKUP_R) collectPickup(p);
+  }
+  $('btnPick').style.display = mode === 'play' && nearPickup && nearest <= PICKUP_BTN_R ? 'block' : 'none';
+}
+
+// ---- Level flow
+function clearLevelActors() {
+  enemies.forEach((e) => e.mesh && S.remove(e.mesh));
+  enemies.length = 0;
+  pickups.length = 0;
+  worldPickups.length = 0;
+  fxParts.forEach((m) => S.remove(m));
+  fxParts.length = 0;
+}
+
+function loadLevel(idx) {
+  clearLevelActors();
+  if (levelRuntime) levelRuntime.dispose();
+  levelIdx = idx;
+  const def = LEVELS[idx];
+  keysHave = { red: false, blue: false };
+  switchOn = false;
+  bossDead = false;
+  waveSpawned.clear();
+  levelTime = 0;
+
+  levelRuntime = buildLevel(S, def, meshToLambert);
+  solids = levelRuntime.solids;
+  colliders = levelRuntime.colliders;
+
+  def.pickups?.forEach((p) => spawnWorldPickup({ ...p, x: p.x, z: p.z, kind: p.kind }));
+  levelRuntime.markers.pickups?.forEach((p) => spawnWorldPickup(p));
+  def.weapons?.forEach((w) => spawnWorldPickup({ kind: 'weapon', weaponId: w.id, x: w.x, z: w.z }));
+
+  const [sx, sz] = levelRuntime.markers.spawn;
+  player.pos.set(sx, 1.6, sz);
+  player.yaw = Math.PI;
+  syncSceneLook(def);
+
+  // checkpoint save
+  save.checkpoint = { level: idx + 1, score, hp: player.hp, weapons: [...player.owned] };
+  persist();
+  updateHud();
+}
+
+function spawnWaveEntry(w) {
+  const pts = levelRuntime.markers.bossSpawn ? [levelRuntime.markers.bossSpawn] : [];
+  const spawnPts = [];
+  const b = levelRuntime.bounds;
+  for (let i = 0; i < 6; i++) {
+    spawnPts.push([b.ox + (3 + Math.random() * (b.w - 6)), b.oz + (3 + Math.random() * (b.h - 6))]);
+  }
+  if (w.boss) {
+    const [x, z] = levelRuntime.markers.bossSpawn || spawnPts[0];
+    spawnEnemy(S, enemies, w.boss, x, z, { boss: true });
+    sfx.bossRoar();
+    banner('WARNING', BOSSES[w.boss].name, 2.8);
+    playBgm('boss');
+    return;
+  }
+  w.types.forEach((t, i) => {
+    const pt = spawnPts[i % spawnPts.length];
+    spawnEnemy(S, enemies, t, pt[0], pt[1]);
+  });
+}
+
+function checkWaves() {
+  const def = LEVELS[levelIdx];
+  for (const w of def.waves) {
+    const key = `${w.at}-${w.boss || w.types?.join(',')}`;
+    if (waveSpawned.has(key)) continue;
+    if (w.zone === 'exit' && levelRuntime.markers.exit) {
+      const ex = levelRuntime.markers.exit;
+      if (horizDistXZ(player.pos.x, player.pos.z, ex.x, ex.z) > ex.r + 4) continue;
+    }
+    if (levelTime >= w.at) {
+      waveSpawned.add(key);
+      spawnWaveEntry(w);
+      toast('⚠ 敵出現');
+    }
+  }
+}
+
+function checkExit() {
+  const def = LEVELS[levelIdx];
+  const ex = levelRuntime.markers.exit;
+  if (!ex) return;
+  if (horizDistXZ(player.pos.x, player.pos.z, ex.x, ex.z) > ex.r) return;
+  if (def.exitNeed === 'red' && !keysHave.red) { toast('🔒 赤キーが必要'); return; }
+  if (def.exitNeed === 'blue' && (!keysHave.blue || !switchOn)) { toast('🔒 青キーと電源が必要'); return; }
+  if (def.exitNeed === 'boss' && !bossDead) { toast('🔒 ボスを撃破せよ'); return; }
+  if (enemies.some((e) => e.alive)) { toast('敵が残っている'); return; }
+  onStageClear();
+}
+
+function onStageClear() {
+  sfx.clear();
+  const def = LEVELS[levelIdx];
+  save.progress.cleared[levelIdx] = 1;
+  if (def.next && save.progress.unlocked < def.next) save.progress.unlocked = def.next;
+  save.progress.continues = 3;
+  continuesLeft = 3;
+  persist();
+  if (!def.next) {
+    setMode('ending');
+    $('endScore').textContent = `FINAL SCORE ${score}`;
+    return;
+  }
+  $('clearTitle').textContent = `STAGE ${def.id} CLEAR`;
+  $('clearSub').textContent = def.name;
+  $('clearScore').textContent = `SCORE ${score}`;
+  setMode('clear');
+}
+
+function beginGame(startLevel = 0) {
+  initAudio();
+  score = 0;
+  stats = { kills: 0, headshots: 0, shots: 0 };
+  continuesLeft = save.progress.continues ?? 3;
+  const d = DIFF[save.settings.difficulty] || DIFF.normal;
+  player.maxHp = d.hp;
+  player.hp = d.hp;
+  player.herbs = 1;
+  player.owned = new Set(['pistol']);
+  if (save.weapons.shotgun) player.owned.add('shotgun');
+  if (save.weapons.smg) player.owned.add('smg');
+  applyWeapon(player, 'pistol');
+  showWeapon(gunParts, 'pistol');
+  player.ammo = player.magSize;
+  player.reserve = WEAPONS.pistol.reserve;
+  setMode('loading');
+  $('loadTxt').textContent = `STAGE ${LEVELS[startLevel].id} を読み込み中…`;
+  setTimeout(() => {
+    loadLevel(startLevel);
+    setMode('play');
+    banner(`STAGE ${LEVELS[startLevel].id}`, LEVELS[startLevel].name);
+    sfx.start();
+  }, 900);
+}
+
+// ---- Touch / keyboard
+const stickEl = $('stickBase');
+const knobEl = $('stickKnob');
+function resetStick() {
+  stick.on = false; stick.id = -1;
+  move.x = move.z = 0;
+  knobEl.style.transform = 'translate(0,0)';
+}
+function onTouchStart(ev) {
+  if (mode !== 'play') return;
+  for (const t of ev.changedTouches) {
+    if (t.target.closest('button')) continue;
+    const left = t.clientX < innerWidth * 0.5;
+    if (left && !stick.on) {
+      stick.on = true; stick.id = t.identifier;
+      stick.ox = t.clientX; stick.oy = t.clientY;
+      stickEl.style.left = `${stick.ox - STICK_R}px`;
+      stickEl.style.top = `${stick.oy - STICK_R}px`;
+      stickEl.style.display = 'block';
+    } else if (!left && !look.on) {
+      look.on = true; look.id = t.identifier;
+      look.lx = t.clientX; look.ly = t.clientY;
+      look.drag = 0; look.t0 = performance.now();
+    }
+  }
+}
+function onTouchMove(ev) {
+  if (look.on) ev.preventDefault();
+  const sens = save.settings.sens * 0.004;
+  const inv = save.settings.invert ? -1 : 1;
+  for (const t of ev.changedTouches) {
+    if (stick.on && t.identifier === stick.id) {
+      const dx = t.clientX - stick.ox, dy = t.clientY - stick.oy;
+      const len = Math.hypot(dx, dy);
+      const s = len > STICK_R ? STICK_R / len : 1;
+      knobEl.style.transform = `translate(${dx * s}px,${dy * s}px)`;
+      move.x = clamp(dx / STICK_R, -1, 1);
+      move.z = clamp(-dy / STICK_R, -1, 1);
+    }
+    if (look.on && t.identifier === look.id) {
+      const dx = t.clientX - look.lx, dy = t.clientY - look.ly;
+      look.drag += Math.hypot(dx, dy);
+      look.lx = t.clientX; look.ly = t.clientY;
+      player.yaw -= dx * sens;
+      player.pitch = clamp(player.pitch - dy * sens * inv, -1.1, 1.1);
+    }
+  }
+}
+function onTouchEnd(ev) {
+  for (const t of ev.changedTouches) {
+    if (stick.on && t.identifier === stick.id) { resetStick(); stickEl.style.display = 'none'; }
+    if (look.on && t.identifier === look.id) {
+      const tap = look.drag < FIRE_DRAG_MAX && performance.now() - look.t0 < FIRE_TAP_MS;
+      look.on = false;
+      if (tap) tryFire();
+    }
+  }
+}
+R.domElement.addEventListener('touchstart', onTouchStart, { passive: false });
+R.domElement.addEventListener('touchmove', onTouchMove, { passive: false });
+R.domElement.addEventListener('touchend', onTouchEnd);
+R.domElement.addEventListener('touchcancel', onTouchEnd);
+
+const keys = new Set();
+window.addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'Escape' && mode === 'play') { setMode('pause'); return; }
+  if (e.code === 'Escape' && mode === 'pause') { setMode('play'); return; }
+  if (mode !== 'play') return;
+  if (e.code === 'KeyR') startReload();
+  if (e.code === 'KeyE') useHerb();
+  if (e.code === 'KeyF') tryInteract();
+  if (e.code === 'Digit1') applyWeapon(player, 'pistol'), showWeapon(gunParts, 'pistol'), updateHud();
+  if (e.code === 'Digit2' && player.owned.has('shotgun')) applyWeapon(player, 'shotgun'), showWeapon(gunParts, 'shotgun'), updateHud();
+  if (e.code === 'Digit3' && player.owned.has('smg')) applyWeapon(player, 'smg'), showWeapon(gunParts, 'smg'), updateHud();
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+R.domElement.addEventListener('click', () => {
+  if (mode === 'play' && !pointerLocked && !('ontouchstart' in window)) R.domElement.requestPointerLock?.();
+});
+document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === R.domElement; });
+document.addEventListener('mousemove', (e) => {
+  if (!pointerLocked || mode !== 'play') return;
+  const sens = save.settings.sens * 0.002;
+  const inv = save.settings.invert ? -1 : 1;
+  player.yaw -= e.movementX * sens;
+  player.pitch = clamp(player.pitch - e.movementY * sens * inv, -1.1, 1.1);
+});
+R.domElement.addEventListener('mousedown', (e) => {
+  if (mode === 'play' && e.button === 0 && !('ontouchstart' in window)) tryFire();
+});
+
+function pollKeys() {
+  if (mode !== 'play' || 'ontouchstart' in window) return;
+  let x = 0, z = 0;
+  if (keys.has('KeyW')) z += 1;
+  if (keys.has('KeyS')) z -= 1;
+  if (keys.has('KeyA')) x -= 1;
+  if (keys.has('KeyD')) x += 1;
+  const len = Math.hypot(x, z) || 1;
+  move.x = x / len;
+  move.z = z / len;
+}
+
+function updatePlay(dt) {
+  player.hurtI = Math.max(0, player.hurtI - dt);
+  player.shake = Math.max(0, player.shake - dt * 0.35);
+  levelTime += dt;
+
+  const cy = Math.cos(player.yaw), sy = Math.sin(player.yaw);
+  const vx = -sy * move.z * player.speed * dt + cy * move.x * player.speed * dt;
+  const vz = -cy * move.z * player.speed * dt - sy * move.x * player.speed * dt;
+  const b = levelRuntime.bounds;
+  player.pos.x = clamp(player.pos.x + vx, -b.hw + 0.35, b.hw - 0.35);
+  player.pos.z = clamp(player.pos.z + vz, -b.hd + 0.35, b.hd - 0.35);
+  collideXZ(player.pos, 0.35, colliders);
+
+  if (player.reloading) {
+    player.reloadT -= dt;
+    if (player.reloadT <= 0) {
+      const need = player.magSize - player.ammo;
+      const take = Math.min(need, player.reserve);
+      player.ammo += take;
+      player.reserve -= take;
+      player.reloading = false;
+      updateHud();
+    }
+  }
+  if (player.fireCd > 0) player.fireCd -= dt;
+
+  updateEnemies({
+    player, enemies, bounds: b, colliders,
+    collideXZ: (p, r) => collideXZ(p, r, colliders),
+    damagePlayer,
+    setRootEmissive,
+    onBossSummon: (boss) => {
+      spawnEnemy(S, enemies, 'crawler', boss.mesh.position.x + 2, boss.mesh.position.z, {});
+      toast('召喚!');
+    },
+  }, dt);
+
+  checkWaves();
+  checkExit();
+  updatePickups(dt);
+  updateFx(dt);
+  updateGunAnim(dt);
+
+  if (bannerTimer > 0) {
+    bannerTimer -= dt;
+    if (bannerTimer <= 0) $('banner').classList.remove('show');
+  }
+}
+
+// ---- Menu wiring
+function refreshTitle() {
+  const nx = save.checkpoint?.level || 1;
+  $('btnContinue').style.display = save.checkpoint ? 'inline-block' : 'none';
+  $('btnContinue').textContent = `▶ つづき STAGE ${nx}`;
+  $('titleSub').textContent = `コンティニュー ${save.progress.continues ?? 3} / 難易度: ${save.settings.difficulty}`;
+}
+
+$('btnStart').onclick = () => { sfx.menu(); beginGame(0); };
+$('btnContinue').onclick = () => { sfx.menu(); beginGame(clamp((save.checkpoint?.level || 1) - 1, 0, 2)); };
+$('btnSelect').onclick = () => {
+  sfx.menu();
+  hidePanels();
+  $('stageSelect').style.display = 'flex';
+  $('stageList').innerHTML = LEVELS.map((lv, i) => {
+    const lock = i + 1 > save.progress.unlocked;
+    return `<button type="button" class="stageBtn" data-i="${i}" ${lock ? 'disabled' : ''}>
+      <span class="sn">STAGE ${lv.id}${save.progress.cleared[i] ? ' ✓' : ''}</span>
+      <span class="nm">${lv.name}</span>
+      <span class="en">${lv.en}</span>
+      ${lock ? '<span class="lock">未解放</span>' : ''}
+    </button>`;
+  }).join('');
+};
+$('stageList')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.stageBtn');
+  if (!btn || btn.disabled) return;
+  $('stageSelect').style.display = 'none';
+  levelIdx = +btn.dataset.i;
+  $('briefTxt').textContent = LEVELS[levelIdx].briefing;
+  $('briefTitle').textContent = `STAGE ${LEVELS[levelIdx].id} · ${LEVELS[levelIdx].name}`;
+  setMode('briefing');
+});
+$('btnBriefGo').onclick = () => beginGame(levelIdx);
+$('btnBriefBack').onclick = () => { setMode('title'); refreshTitle(); };
+$('btnOptions').onclick = () => {
+  sfx.menu();
+  $('optVol').value = save.settings.vol * 100;
+  $('optSens').value = save.settings.sens * 100;
+  $('optInvert').checked = save.settings.invert;
+  $('optDiff').value = save.settings.difficulty;
+  setMode('options');
+};
+$('btnOptSave').onclick = () => {
+  save.settings.vol = +$('optVol').value / 100;
+  save.settings.sens = +$('optSens').value / 100;
+  save.settings.invert = $('optInvert').checked;
+  save.settings.difficulty = $('optDiff').value;
+  setBgmVol(save.settings.vol);
+  persist();
+  sfx.menu();
+  setMode('title');
+  refreshTitle();
+};
+$('btnOptBack').onclick = () => { setMode('title'); refreshTitle(); };
+$('btnPauseResume').onclick = () => { sfx.menu(); setMode('play'); $('pause').style.display = 'none'; };
+$('btnPauseQuit').onclick = () => { clearLevelActors(); levelRuntime?.dispose(); setMode('title'); refreshTitle(); };
+$('btnRetry').onclick = () => beginGame(levelIdx);
+const toTitle = () => { setMode('title'); refreshTitle(); };
+$('btnGoTitle').onclick = toTitle;
+$('btnClearTitle') && ($('btnClearTitle').onclick = toTitle);
+$('btnEndTitle') && ($('btnEndTitle').onclick = toTitle);
+$('btnNextStage').onclick = () => beginGame(levelIdx + 1);
+$('btnEndingCredits').onclick = () => setMode('credits');
+$('btnCreditsEnd').onclick = () => { setMode('title'); refreshTitle(); };
+$('btnReload').onclick = (e) => { e.stopPropagation(); startReload(); };
+$('btnHerb').onclick = (e) => { e.stopPropagation(); useHerb(); };
+$('btnPick').onclick = (e) => { e.stopPropagation(); tryInteract(); };
+$('btnWpnPrev').onclick = (e) => { e.stopPropagation(); switchWeapon(-1); };
+$('btnWpnNext').onclick = (e) => { e.stopPropagation(); switchWeapon(1); };
+
+$('muteBtn').onclick = () => {
+  setMuted(!isMuted());
+  localStorage.setItem('deadStratum.mute', isMuted() ? '1' : '0');
+  $('muteBtn').textContent = isMuted() ? '🔇' : '🔊';
+  if (isMuted()) stopBgm();
+  else if (mode === 'title') playBgm('title');
+};
+document.body.addEventListener('pointerdown', () => initAudio(), { once: true });
+
+function onResize() {
+  cam.aspect = innerWidth / innerHeight;
+  cam.updateProjectionMatrix();
+  R.setSize(innerWidth, innerHeight);
+  pipeline.resize();
+}
+window.addEventListener('resize', onResize);
+
+const clk = new THREE.Clock();
+function loop() {
+  const dt = Math.min(clk.getDelta(), 0.05);
+  pollKeys();
+  syncCameraFromPlayer();
+  if (mode === 'play') updatePlay(dt);
+  updateHud();
+  const fade = mode === 'title' ? 0.2 : 0;
+  const ok = !fallbackMode && pipeline.render(S, cam, 'ps1', fade);
+  if (!ok) {
+    enableFallbackRenderer();
+    R.setRenderTarget(null);
+    R.render(S, cam);
+  }
+  requestAnimationFrame(loop);
+}
+
+setMuted(localStorage.getItem('deadStratum.mute') === '1');
+$('muteBtn').textContent = isMuted() ? '🔇' : '🔊';
+refreshTitle();
+setMode('title');
+loop();
+
+window.__deadStratum = { mode, player, LEVELS, save, beginGame };

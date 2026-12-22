@@ -1,0 +1,259 @@
+// DEAD STRATUM — grid levels, doors, keys, switches
+import * as THREE from './vendor/three.module.js';
+import { T, M } from './render.js';
+
+const CELL = 2.0;
+const H = 3.2;
+
+export const LEVELS = [
+  {
+    id: 1,
+    name: 'B1 駐車区',
+    en: 'PARKING B1',
+    briefing: '地下施設 B1。赤いカードキーを回収し、封鎖扉を開けて搬入口へ向かえ。変異体が徘徊している。',
+    bgm: 'facility',
+    fog: [0.55, 0.52, 0.48],
+    fogD: 0.045,
+    amb: [0.08, 0.07, 0.06],
+    lights: [
+      { pos: [-8, 2.5, -6], col: [1.0, 0.7, 0.4] },
+      { pos: [10, 2.4, 8], col: [0.5, 0.65, 1.0] },
+      { pos: [0, 2.6, 0], col: [0.85, 0.8, 0.65] },
+    ],
+    floorTex: 'floor',
+    wallTex: 'brick',
+    map: [
+      '####################',
+      '#S.................#',
+      '#.####..####..######',
+      '#......k..#........#',
+      '#####.####.#.####..#',
+      '#.....#....#.#...#.#',
+      '#.###.#.####.#.#.#.#',
+      '#.....#......#.#.#.#',
+      '#####.########.#.#.#',
+      '#..............#>#.#',
+      '####.##########.#D1#',
+      '#..................#',
+      '####################',
+    ],
+    waves: [
+      { at: 0, types: ['grunt', 'grunt'] },
+      { at: 45, types: ['crawler', 'grunt'] },
+      { at: 90, zone: 'exit', types: ['grunt', 'crawler', 'spitter'] },
+    ],
+    weapons: [{ id: 'shotgun', x: -6, z: 4 }],
+    pickups: [{ kind: 'ammo', x: 8, z: -2, amount: 16 }, { kind: 'herb', x: -2, z: 8 }],
+    exitNeed: 'red',
+    next: 2,
+  },
+  {
+    id: 2,
+    name: 'B2 実験棟',
+    en: 'LAB WING B2',
+    briefing: '研究区画。青キーと電源スイッチを起動して、セキュリティ扉を解除。中ボス「鉄の番犬」に注意。',
+    bgm: 'lab',
+    fog: [0.12, 0.18, 0.22],
+    fogD: 0.052,
+    amb: [0.06, 0.08, 0.1],
+    lights: [
+      { pos: [-12, 2.4, 0], col: [0.4, 0.9, 1.0] },
+      { pos: [12, 2.4, -4], col: [0.9, 0.5, 0.9] },
+      { pos: [0, 2.5, 10], col: [0.7, 0.85, 0.5] },
+    ],
+    floorTex: 'labTile',
+    wallTex: 'labWall',
+    map: [
+      '######################',
+      '#S...................#',
+      '#.#######....#######.#',
+      '#.#.....#....#.....#.#',
+      '#.#.K#..#....#.s.#...#',
+      '#.#.#.#.######.#.#.#.#',
+      '#...#.#........#.#...#',
+      '###.#.########.#.#####',
+      '#...#...#....#...#...#',
+      '#.#####.#.##.#.#####.#',
+      '#.....#.#....#.....#.#',
+      '#.###.#.######.###.#.#',
+      '#.#...#..........#.#D2',
+      '#.#.##############.#.#',
+      '#.#.....B..........#>#',
+      '######################',
+    ],
+    waves: [
+      { at: 0, types: ['spitter', 'grunt'] },
+      { at: 35, types: ['crawler', 'crawler', 'spitter'] },
+      { at: 70, boss: 'hound' },
+      { at: 110, zone: 'exit', types: ['grunt', 'spitter'] },
+    ],
+    weapons: [{ id: 'smg', x: 4, z: -6 }],
+    pickups: [{ kind: 'medkit', x: -8, z: 6 }, { kind: 'ammo', x: 10, z: 2, amount: 24 }],
+    switchOpens: 'D2',
+    exitNeed: 'blue',
+    next: 3,
+  },
+  {
+    id: 3,
+    name: 'B3 炉心',
+    en: 'CORE REACTOR',
+    briefing: '炉心室。守護者「コア・ウォーデン」を倒し、非常シャットダウンを完了させよ。これが最後だ。',
+    bgm: 'reactor',
+    bossBgm: 'boss',
+    fog: [0.08, 0.12, 0.18],
+    fogD: 0.058,
+    amb: [0.05, 0.07, 0.12],
+    lights: [
+      { pos: [0, 3.2, 0], col: [0.3, 0.9, 1.2] },
+      { pos: [-10, 2.3, -8], col: [1.0, 0.35, 0.2] },
+      { pos: [10, 2.3, 8], col: [1.0, 0.35, 0.2] },
+    ],
+    floorTex: 'rust',
+    wallTex: 'reactor',
+    map: [
+      '########################',
+      '#S.....................#',
+      '#..##################..#',
+      '#..#...................#',
+      '#..#.######..######..#.#',
+      '#..#.#....#..#....#..#.#',
+      '#..#.#.####..####.#..#.#',
+      '#..#.#............#..#.#',
+      '#..#.############.#..#.#',
+      '#..#..............#..#.#',
+      '#..#######...######..#.#',
+      '#.........#...#......#.#',
+      '#.#########...#.######.#',
+      '#.#...........#.....#..#',
+      '#.#.###########.###.#..#',
+      '#.#.#...............#..#',
+      '#.#.#.#####.#####.###..#',
+      '#...#...#...#...#....#.#',
+      '#.#####.#.###.#.#####.##',
+      '#.......#..B..#......#>#',
+      '########################',
+    ],
+    waves: [
+      { at: 0, types: ['crawler', 'spitter'] },
+      { at: 40, types: ['grunt', 'grunt', 'spitter'] },
+      { at: 75, boss: 'warden' },
+    ],
+    pickups: [{ kind: 'ammo', x: -4, z: 0, amount: 30 }, { kind: 'herb', x: 4, z: 0 }, { kind: 'medkit', x: 0, z: -8 }],
+    exitNeed: 'boss',
+    next: null,
+  },
+];
+
+/** @returns level runtime state */
+export function buildLevel(scene, levelDef, meshToLambert) {
+  const group = new THREE.Group();
+  scene.add(group);
+  const solids = [];
+  const colliders = [];
+  const doors = new Map();
+  const switches = [];
+  const markers = { spawn: [0, 9], exit: null, weapons: [], pickups: [] };
+  const rows = levelDef.map;
+  const h = rows.length, w = rows[0].length;
+  const ox = -(w * CELL) / 2, oz = -(h * CELL) / 2;
+  const bounds = { w: w * CELL, h: h * CELL, ox, oz, hw: (w * CELL) / 2, hd: (h * CELL) / 2 };
+
+  const addSolid = (geo, tex, rep, pos, rot = [0, 0, 0], emi = 0) => {
+    const m = new THREE.Mesh(geo, M(tex, rep, emi));
+    m.position.set(...pos);
+    m.rotation.set(...rot);
+    group.add(m);
+    solids.push(m);
+    if (geo.type === 'BoxGeometry') {
+      m.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(m);
+      colliders.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z, mesh: m });
+    }
+    return m;
+  };
+
+  addSolid(new THREE.PlaneGeometry(bounds.w, bounds.h, 16, 14), T[levelDef.floorTex] || T.floor, [w / 2, h / 2], [0, 0, 0], [-Math.PI / 2, 0, 0]);
+  addSolid(new THREE.PlaneGeometry(bounds.w, bounds.h, 16, 14), T.plaster, [w / 2, h / 2], [0, H, 0], [Math.PI / 2, 0, 0]);
+
+  const wallG = new THREE.BoxGeometry(CELL, H, CELL, 2, 4, 2);
+  const wt = levelDef.wallTex;
+
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const ch = rows[j][i];
+      const x = ox + i * CELL + CELL / 2;
+      const z = oz + j * CELL + CELL / 2;
+      if (ch === '#') addSolid(wallG, T[wt] || T.brick, [1, 1], [x, H / 2, z]);
+      else if (ch === 'S') markers.spawn = [x, z];
+      else if (ch === '>') markers.exit = { x, z, r: 1.4 };
+      else if (ch === 'k') markers.pickups.push({ kind: 'keyRed', x, z });
+      else if (ch === 'K') markers.pickups.push({ kind: 'keyBlue', x, z });
+      else if (ch === 's') switches.push({ x, z, on: false, mesh: null });
+      else if (ch === 'B') markers.bossSpawn = [x, z];
+      else if (ch.startsWith('D')) {
+        const id = ch;
+        const door = addSolid(new THREE.BoxGeometry(CELL * 0.92, H * 0.95, 0.35, 2, 4, 1), T.door, [1, 2], [x, H / 2, z]);
+        door.userData.doorId = id;
+        doors.set(id, { id, mesh: door, open: false, key: id === 'D1' ? 'red' : id === 'D2' ? 'blue' : null, needsSwitch: id === 'D2' });
+      }
+    }
+  }
+
+  for (const sw of switches) {
+    const m = addSolid(new THREE.BoxGeometry(0.4, 0.5, 0.25, 1, 1, 1), T.hazard, [1, 1], [sw.x, 0.55, sw.z], [0, 0.2, 0], 0x112200);
+    sw.mesh = m;
+  }
+
+  // Reactor core prop on level 3
+  if (levelDef.id === 3) {
+    addSolid(new THREE.CylinderGeometry(2.2, 2.8, 1.2, 6), T.reactor, [1, 1], [0, 0.6, -4], [0, 0, 0], 0x204050);
+    addSolid(new THREE.CylinderGeometry(0.8, 1.2, 2.5, 6), T.reactor, [1, 1], [0, 1.8, -4], [0, 0, 0], 0x4080a0);
+  }
+
+  group.traverse((o) => meshToLambert?.(o));
+
+  return {
+    group,
+    solids,
+    colliders,
+    doors,
+    switches,
+    markers,
+    bounds,
+    levelDef,
+    dispose() {
+      scene.remove(group);
+      group.traverse((o) => {
+        o.geometry?.dispose?.();
+      });
+    },
+  };
+}
+
+export function collideXZ(pos, r, colliders) {
+  for (let it = 0; it < 2; it++) {
+    for (const c of colliders) {
+      if (c.mesh && !c.mesh.visible) continue;
+      const cx = Math.max(c.x0, Math.min(pos.x, c.x1));
+      const cz = Math.max(c.z0, Math.min(pos.z, c.z1));
+      const dx = pos.x - cx, dz = pos.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue;
+      if (d2 > 1e-8) {
+        const d = Math.sqrt(d2), k = (r - d) / d;
+        pos.x += dx * k; pos.z += dz * k;
+      }
+    }
+  }
+}
+
+export function openDoor(doors, id) {
+  const d = doors.get(id);
+  if (!d || d.open) return false;
+  d.open = true;
+  if (d.mesh) {
+    d.mesh.visible = false;
+    d.mesh.userData.solid = false;
+  }
+  return true;
+}

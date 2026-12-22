@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <script>
+    (function () {
+      var p = location.pathname;
+      if (/\.html$/i.test(p)) p = p.replace(/[^/]+$/, '');
+      else if (!p.endsWith('/')) p = p + '/';
+      var b = document.createElement('base');
+      b.href = p;
+      document.head.appendChild(b);
+    })();
+  </script>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>深層死域 DEAD STRATUM — PS1 FPS</title>
+  <style>
+    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+    html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:ui-monospace,"Cascadia Mono","Hiragino Sans",monospace;touch-action:none;color:#e8e4dc}
+    canvas{display:block;width:100%;height:100%;touch-action:none}
+    .scan{pointer-events:none;position:fixed;inset:0;z-index:4;background:repeating-linear-gradient(0deg,#0000,#0000 2px,#0002 2px,#0002 4px);mix-blend-mode:multiply;opacity:.35}
+    .panel{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:linear-gradient(#0a0c14ee,#050508f5);text-align:center;gap:12px}
+    .panel h1{margin:0;font-size:clamp(20px,4.5vw,28px);letter-spacing:.12em;text-shadow:0 0 12px #4a8a6a}
+    .panel h2{margin:0;font-size:clamp(14px,3vw,18px);color:#9ab;font-weight:600;letter-spacing:.2em}
+  p{margin:0;opacity:.82;font-size:14px;line-height:1.65;max-width:420px}
+    button{font-family:inherit;cursor:pointer;border-radius:4px;border:2px solid #5a7a68;background:#1a2820;color:#dff5ea;padding:10px 22px;font-size:15px;letter-spacing:.06em}
+    button:active{transform:scale(.98)}
+    button.big{font-size:17px;padding:12px 32px;border-color:#8aba9a}
+    button.small{font-size:13px;padding:8px 16px;opacity:.9}
+    button:disabled{opacity:.35;cursor:not-allowed}
+    .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:8px}
+    #titleLogo{font-size:clamp(26px,6vw,36px);color:#c9e8d8}
+    #hud{position:fixed;inset:0;pointer-events:none;z-index:5;display:none}
+    #stats{position:absolute;top:10px;left:12px;font-size:13px;line-height:1.55;text-shadow:0 1px 3px #000}
+    #levelTag{position:absolute;top:10px;left:50%;transform:translateX(-50%);font-size:12px;color:#9ab;letter-spacing:.08em;text-shadow:0 1px 3px #000}
+    #scoreVal{position:absolute;top:10px;right:52px;font-size:13px;color:#ffd080}
+    #cross{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;opacity:.9}
+    #cross::before,#cross::after{content:"";position:absolute;background:#f0f4f8;box-shadow:0 0 2px #000}
+    #cross::before{left:8px;top:0;width:2px;height:18px}
+    #cross::after{top:8px;left:0;width:18px;height:2px}
+    #banner{position:fixed;left:50%;top:28%;transform:translate(-50%,-50%);z-index:15;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none}
+    #banner.show{opacity:1}
+    #bannerT{font-size:clamp(22px,5vw,32px);letter-spacing:.15em;color:#ff9060;text-shadow:0 0 8px #000}
+    #bannerS{font-size:14px;color:#bcd;margin-top:6px;letter-spacing:.1em}
+    #toastStack{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;max-width:92vw}
+    .toast{background:#101820e6;padding:8px 14px;border-radius:4px;font-size:12px;opacity:0;transform:translateY(8px);transition:opacity .25s,transform .25s;border:1px solid #4a6068}
+    .toast.show{opacity:1;transform:translateY(0)}
+    #touchUi{position:fixed;inset:0;pointer-events:none;z-index:8;display:none}
+    #stickBase{position:absolute;width:112px;height:112px;border-radius:50%;border:2px solid #ffffff44;background:#00000055;display:none}
+    #stickKnob{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px; border-radius:50%;background:#ffffff33;border:1px solid #fff6}
+    #btnReload,#btnHerb,#btnPick,#btnWpnPrev,#btnWpnNext{position:absolute;pointer-events:auto;font-size:13px}
+    #btnReload{right:18px;bottom:22px}
+    #btnHerb{right:18px;bottom:68px}
+    #btnWpnPrev{right:108px;bottom:22px;padding:8px 12px}
+    #btnWpnNext{right:68px;bottom:22px;padding:8px 12px}
+    #btnPick{left:50%;bottom:22px;transform:translateX(-50%);display:none}
+    #muteBtn{position:fixed;top:10px;right:12px;z-index:30;border:none;background:#0008;font-size:20px;border-radius:4px;padding:4px 8px}
+    #dmgFlash{position:fixed;inset:0;pointer-events:none;z-index:6;background:#ff202033;opacity:0;transition:opacity .15s}
+    #dmgFlash.on{opacity:1}
+    #hsPop{position:fixed;left:50%;top:36%;transform:translate(-50%,-50%);z-index:9;color:#ff3a2a;font-weight:900;font-size:clamp(20px,5vw,36px);letter-spacing:.12em;text-shadow:0 0 8px #000;opacity:0}
+    #hsPop.show{opacity:1}
+    #stageSelect{position:fixed;inset:0;z-index:22;display:none;flex-direction:column;align-items:center;padding:24px;background:#080a10f0;overflow:auto}
+    #stageList{display:grid;gap:12px;width:min(440px,100%);margin-top:16px}
+    .stageBtn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;width:100%}
+    .stageBtn .sn{font-size:12px;color:#8aba9a}
+    .stageBtn .nm{font-size:16px}
+    .stageBtn .en{font-size:11px;opacity:.7;letter-spacing:.08em}
+    .stageBtn .lock{font-size:11px;color:#a66}
+    #options label{display:block;margin:8px 0;font-size:13px}
+    #credits .scroll{max-height:60vh;overflow:auto;text-align:left;font-size:12px;line-height:1.8;opacity:.85}
+  </style>
+</head>
+<body>
+  <div class="scan"></div>
+  <div id="title" class="panel" style="display:flex">
+    <div id="titleLogo">深層死域</div>
+    <h2>DEAD STRATUM</h2>
+    <p id="titleSub">地下研究施設からの脱出 — PS1風 FPS</p>
+    <div class="row">
+      <button type="button" id="btnStart" class="big">▶ はじめから</button>
+      <button type="button" id="btnContinue" style="display:none">▶ つづき</button>
+    </div>
+    <div class="row">
+      <button type="button" id="btnSelect" class="small">ステージ選択</button>
+      <button type="button" id="btnOptions" class="small">OPTIONS</button>
+    </div>
+    <p style="font-size:12px;margin-top:8px">左:移動　右:視点+タップ射撃　PC: WASD・マウス・クリック</p>
+  </div>
+  <div id="stageSelect">
+    <h2>STAGE SELECT</h2>
+    <button type="button" class="small" onclick="document.getElementById('stageSelect').style.display='none';document.getElementById('title').style.display='flex'">戻る</button>
+    <div id="stageList"></div>
+  </div>
+  <div id="options" class="panel">
+    <h2>OPTIONS</h2>
+    <label>BGM 音量 <input type="range" id="optVol" min="0" max="100" value="28"></label>
+    <label>感度 <input type="range" id="optSens" min="50" max="200" value="100"></label>
+    <label><input type="checkbox" id="optInvert"> 上下反転</label>
+    <label>難易度
+      <select id="optDiff"><option value="easy">EASY</option><option value="normal" selected>NORMAL</option><option value="hard">HARD</option></select>
+    </label>
+    <div class="row"><button type="button" id="btnOptSave">決定</button><button type="button" id="btnOptBack" class="small">戻る</button></div>
+  </div>
+  <div id="briefing" class="panel">
+    <h2 id="briefTitle">BRIEFING</h2>
+    <p id="briefTxt"></p>
+    <div class="row"><button type="button" id="btnBriefGo" class="big">出撃</button><button type="button" id="btnBriefBack" class="small">戻る</button></div>
+  </div>
+  <div id="loading" class="panel"><h2>LOADING</h2><p id="loadTxt">読み込み中…</p></div>
+  <div id="pause" class="panel" style="display:none">
+    <h2>PAUSED</h2>
+    <div class="row"><button type="button" id="btnPauseResume">再開</button><button type="button" id="btnPauseQuit" class="small">タイトルへ</button></div>
+  </div>
+  <div id="gameover" class="panel"><h2>GAME OVER</h2><p id="goMsg"></p><p id="goScore"></p><div class="row"><button type="button" id="btnRetry">リトライ</button><button type="button" id="btnGoTitle" class="small">タイトル</button></div></div>
+  <div id="clear" class="panel"><h2 id="clearTitle">STAGE CLEAR</h2><p id="clearSub"></p><p id="clearScore"></p><div class="row"><button type="button" id="btnNextStage" class="big">次のステージ</button><button type="button" id="btnClearTitle" class="small">タイトル</button></div></div>
+  <div id="ending" class="panel">
+    <h2>MISSION COMPLETE</h2>
+    <p>炉心は停止した。あなたは死域を生還した。</p>
+    <p id="endScore"></p>
+    <div class="row"><button type="button" id="btnEndingCredits">CREDITS</button><button type="button" id="btnEndTitle" class="small">タイトル</button></div>
+  </div>
+  <div id="credits" class="panel">
+    <h2>CREDITS</h2>
+    <div class="scroll">
+      <p>DEAD STRATUM — original PS1-style browser FPS demo</p>
+      <p>Direction / Code / Art / Audio — x-bm-demos cloud agent</p>
+      <p>Engine — three.js (vendored)</p>
+      <p>Thanks for playing.</p>
+    </div>
+    <button type="button" id="btnCreditsEnd">タイトルへ</button>
+  </div>
+  <button type="button" id="muteBtn" aria-label="mute">🔊</button>
+  <div id="hud">
+    <div id="levelTag">STAGE 1</div>
+    <div id="scoreVal">0</div>
+    <div id="stats">HP <span id="hpHearts">♥♥♥♥♥♥♥♥</span><span id="hpVal">40/40</span><br>
+      弾薬 <span id="ammo">12 / 36</span>　<span id="weaponName"></span><br>
+      🌿 <span id="herbs">0</span>　キー <span id="keyHud">⚪⚪</span></div>
+    <div id="cross"></div>
+  </div>
+  <div id="banner"><div id="bannerT"></div><div id="bannerS"></div></div>
+  <div id="toastStack"></div>
+  <div id="touchUi">
+    <div id="stickBase"><div id="stickKnob"></div></div>
+    <button type="button" id="btnWpnPrev">◀</button>
+    <button type="button" id="btnWpnNext">▶</button>
+    <button type="button" id="btnPick">取得</button>
+    <button type="button" id="btnHerb">🌿</button>
+    <button type="button" id="btnReload">R</button>
+  </div>
+  <div id="dmgFlash"></div>
+  <div id="hsPop">HEADSHOT</div>
+  <script type="module">
+    (function () {
+      var p = location.pathname;
+      if (/\.html$/i.test(p)) p = p.slice(0, p.lastIndexOf('/') + 1);
+      else if (!p.endsWith('/')) p = p + '/';
+      import(new URL('main.js', location.origin + p).href);
+    })();
+  </script>
+</body>
+</html>
