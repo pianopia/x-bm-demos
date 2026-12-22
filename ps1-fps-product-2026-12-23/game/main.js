@@ -66,7 +66,7 @@ document.body.prepend(R.domElement);
 
 const S = new THREE.Scene();
 S.background = new THREE.Color(0x050508);
-const cam = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 55);
+const cam = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.05, 55);
 S.add(cam);
 const pipeline = createPipeline(R);
 // Indoor FPS: disable outdoor-only moon term (uOutZ gate); neko-cart / knowhow pattern
@@ -717,17 +717,23 @@ function faceEnemyTowardPlayer(e, x, z) {
 
 function spawnWaveEntry(w) {
   if (w.boss) {
-    const [bx, bz] = levelRuntime.markers.bossSpawn || pickEnemySpawnPoints(1, { minDist: 8 })[0];
-    let x = bx, z = bz;
-    const dx = bx - player.pos.x, dz = bz - player.pos.z;
-    const d = Math.hypot(dx, dz) || 1;
-    if (d > 5) {
-      const lead = Math.min(9, d - 3);
-      x = player.pos.x + (dx / d) * lead;
-      z = player.pos.z + (dz / d) * lead;
-      const bp = new THREE.Vector3(x, 0, z);
-      collideXZ(bp, 0.5, colliders);
-      x = bp.x; z = bp.z;
+    const fx = -Math.sin(player.yaw);
+    const fz = -Math.cos(player.yaw);
+    let x = player.pos.x + fx * 7.2;
+    let z = player.pos.z + fz * 7.2;
+    const bp = new THREE.Vector3(x, 0, z);
+    collideXZ(bp, 0.55, colliders);
+    x = bp.x; z = bp.z;
+    const [bx, bz] = levelRuntime.markers.bossSpawn || [x, z];
+    const bdx = bx - player.pos.x, bdz = bz - player.pos.z;
+    const bd = Math.hypot(bdx, bdz) || 1;
+    if (bd > 12) {
+      const lead = clamp(bd - 6, 5, 10);
+      x = player.pos.x + (bdx / bd) * lead;
+      z = player.pos.z + (bdz / bd) * lead;
+      const bp2 = new THREE.Vector3(x, 0, z);
+      collideXZ(bp2, 0.55, colliders);
+      x = bp2.x; z = bp2.z;
     }
     const e = spawnEnemy(S, enemies, w.boss, x, z, { boss: true });
     if (e) {
@@ -741,7 +747,7 @@ function spawnWaveEntry(w) {
     playBgm('boss');
     return;
   }
-  const pts = pickEnemySpawnPoints(w.types.length, { minDist: 5.5, maxDist: 24 });
+  const pts = pickEnemySpawnPoints(w.types.length, { minDist: 4, maxDist: 17 });
   w.types.forEach((t, i) => {
     const [x, z] = pts[i];
     const e = spawnEnemy(S, enemies, t, x, z);
@@ -776,7 +782,7 @@ function checkWaves() {
     }
     if (w.zone === 'boss' && levelRuntime.markers.bossSpawn) {
       const [bx, bz] = levelRuntime.markers.bossSpawn;
-      if (horizDistXZ(player.pos.x, player.pos.z, bx, bz) > 22) continue;
+      if (horizDistXZ(player.pos.x, player.pos.z, bx, bz) > 30) continue;
     }
     {
       waveSpawned.add(key);
@@ -968,6 +974,11 @@ function updatePlay(dt) {
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
       player.yaw += dy * Math.min(1, dt * 3.5);
+      const horiz = Math.hypot(bx - player.pos.x, bz - player.pos.z);
+      const chestY = activeBoss.mesh.position.y + (activeBoss.def.mid ? 1.0 : 1.35) * (activeBoss.def.scale || 1);
+      const tp = Math.atan2(chestY - player.pos.y, Math.max(horiz, 1.5));
+      const wantPitch = clamp(tp, -0.22, 0.18);
+      player.pitch += (wantPitch - player.pitch) * Math.min(1, dt * 2.8);
       syncCameraFromPlayer();
     }
   }

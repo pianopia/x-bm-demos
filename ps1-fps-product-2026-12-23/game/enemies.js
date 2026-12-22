@@ -10,11 +10,11 @@ export const ENEMY_TYPES = {
 
 const BOSSES = {
   hound: {
-    name: '鉄の番犬', hp: 48, scale: 2.45, touchDps: 8, speed: 1.35, stop: 2.4, melee: 2.6, score: 2500, mid: true,
+    name: '鉄の番犬', hp: 48, scale: 2.85, touchDps: 8, speed: 1.35, stop: 2.4, melee: 2.6, score: 2500, mid: true,
     ranged: true, range: 10, shotRate: 2.2, shotDmg: 2,
   },
   warden: {
-    name: 'コア・ウォーデン', hp: 95, scale: 3.35, touchDps: 10, speed: 0.95, stop: 2.6, melee: 2.8, score: 8000,
+    name: 'コア・ウォーデン', hp: 95, scale: 3.75, touchDps: 10, speed: 0.95, stop: 2.6, melee: 2.8, score: 8000,
     ranged: true, range: 14, shotRate: 1.6, shotDmg: 2, summonRate: 8,
   },
 };
