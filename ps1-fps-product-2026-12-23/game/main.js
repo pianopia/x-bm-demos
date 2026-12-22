@@ -739,7 +739,13 @@ function spawnWaveEntry(w) {
     if (e) {
       faceEnemyTowardPlayer(e, x, z);
       activeBoss = e;
-      bossIntroT = 3.8;
+      bossIntroT = 5.2;
+      const ty = Math.atan2(-(x - player.pos.x), -(z - player.pos.z));
+      player.yaw = ty;
+      const horiz0 = Math.hypot(x - player.pos.x, z - player.pos.z);
+      const cy0 = (BOSSES[w.boss]?.mid ? 0.78 : 1.35) * (BOSSES[w.boss]?.scale || 1);
+      player.pitch = clamp(Math.atan2(cy0 + 0 - player.pos.y, Math.max(horiz0, 2)), -0.25, 0.08);
+      syncCameraFromPlayer();
       setRootEmissive(e.mesh, 0.35, 0.08, 0.05);
     }
     sfx.bossRoar();
@@ -973,11 +979,11 @@ function updatePlay(dt) {
       let dy = ty - player.yaw;
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
-      player.yaw += dy * Math.min(1, dt * 3.5);
+      player.yaw += dy * Math.min(1, dt * 5.5);
       const horiz = Math.hypot(bx - player.pos.x, bz - player.pos.z);
-      const chestY = activeBoss.mesh.position.y + (activeBoss.def.mid ? 1.0 : 1.35) * (activeBoss.def.scale || 1);
+      const chestY = activeBoss.mesh.position.y + (activeBoss.def.mid ? 0.78 : 1.35) * (activeBoss.def.scale || 1);
       const tp = Math.atan2(chestY - player.pos.y, Math.max(horiz, 1.5));
-      const wantPitch = clamp(tp, -0.22, 0.18);
+      const wantPitch = clamp(tp, -0.32, 0.1);
       player.pitch += (wantPitch - player.pitch) * Math.min(1, dt * 2.8);
       syncCameraFromPlayer();
     }
